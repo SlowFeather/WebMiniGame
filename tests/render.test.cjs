@@ -1,6 +1,6 @@
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
 const {
   AnimationSystem, Animator, Canvas2DRenderContext, Engine, GameObject, ParticleSystem,
   Renderer, RenderSystem, Script, ScriptSystem, ShapeRenderer, SpriteRenderer, TransformSystem, Vector2

@@ -7,6 +7,8 @@ export abstract class ComponentSystem<T extends Component = Component> {
   
   // 更新方法，现在是类型安全的
   abstract update(deltaTime: number, components: T[]): void;
+  renderNow?(components: T[]): void;
+  getRenderStats?(): unknown;
 
   // Re-evaluated on registration and activity changes, not on every tick.
   accepts(_component: T): boolean { return true; }

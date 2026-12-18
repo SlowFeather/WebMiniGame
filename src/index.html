@@ -26,6 +26,7 @@
     #play:hover { background: #95ffda; }
     #play svg { fill: currentColor; width: 17px; }
     .tools { justify-self: end; gap: 19px; }
+    .tools a { color: var(--mint); display: flex; align-items: center; gap: 5px; text-decoration: none; }
     label { gap: 11px; color: #dbdce2; font-size: 13px; }
     input { appearance: none; width: 33px; height: 19px; border-radius: 20px; background: #454750; margin: 0; padding: 3px; }
     input::before { content: ""; display: block; width: 13px; height: 13px; border-radius: 50%; background: #ececf3; }
@@ -67,6 +68,7 @@
       .brand { font-size: 17px; gap: 7px; }
       .brand svg { width: 24px; height: 24px; }
       .tools { gap: 6px; }
+      .tools a svg { display: none; }
       .tools .divider { display: none; }
       .tools button { width: 32px; }
       label { font-size: 12px; gap: 7px; }
@@ -82,6 +84,7 @@
       .metric b { font-size: 18px; }
       .metric small { font-size: 11px; margin-left: 2px; }
     }
+    @media (max-width: 365px) { .brand svg { display: none; } .brand { font-size: 14px; } }
     @media (max-height: 540px) and (min-width: 620px) {
       #app { min-height: 310px; }
       header { height: 48px; grid-template-columns: 1fr auto 1fr; padding: 0 12px; }
@@ -102,6 +105,7 @@
         <button id="reset" aria-label="重置场景" title="重置场景"><i data-icon="RotateCcw"></i></button>
       </div>
       <div class="row tools">
+        <a href="coast.html" title="3D 渲染实验室"><i data-icon="Boxes"></i>3D</a>
         <label>脏区边界<input id="outline" type="checkbox" role="switch" checked></label>
         <span class="divider"></span>
         <button id="expand" title="全屏" aria-label="全屏"><i data-icon="Maximize"></i></button>

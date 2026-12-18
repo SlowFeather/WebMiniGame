@@ -4,7 +4,6 @@ import { EventSystem, EventTiming } from './EventSystem';
 import { ResourceManager } from './ResourceManager';
 import { Time } from './Time';
 import { GameObject } from './GameObject';
-import type { RenderSystem } from '../system/RenderSystem';
 
 interface SystemGroup {
   system: ComponentSystem;
@@ -389,9 +388,7 @@ export class Engine {
   // 强制渲染一帧
   forceRender(): void {
     for (const group of this.groups) {
-      const render = group.system as RenderSystem;
-      if (typeof render.renderNow !== 'function') continue;
-      render.renderNow(group.snapshot ??= Array.from(group.members));
+      group.system.renderNow?.(group.snapshot ??= Array.from(group.members));
     }
   }
 
@@ -437,7 +434,7 @@ export class Engine {
       systemStats[name] = system.getPerformanceStats();
     }
 
-    const renderSystem = this.getSystem<RenderSystem>('Render') || this.getSystem<RenderSystem>('RenderSystem');
+    const renderSystem = this.getSystem('Render') ?? this.getSystem('RenderSystem') ?? this.getSystem('Render3D');
     
     return {
       running: this.running,

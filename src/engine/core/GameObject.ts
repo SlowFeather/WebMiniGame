@@ -56,7 +56,7 @@ export class GameObject {
     }
 
     this.refreshComponentActivity();
-    this.notifyTransformChanged();
+    this.notifyTransformChanged(true);
   }
 
   get children(): readonly GameObject[] {
@@ -251,9 +251,9 @@ export class GameObject {
     Engine.instance.onComponentStateChanged(component);
   }
 
-  notifyTransformChanged(): void {
-    for (const component of this.components) component.onTransformChanged?.();
-    for (const child of this._children) child.notifyTransformChanged();
+  notifyTransformChanged(hierarchyChanged = false): void {
+    for (const component of this.components) component.onTransformChanged?.(hierarchyChanged);
+    for (const child of this._children) child.notifyTransformChanged(hierarchyChanged);
     Engine.instance.requestFrame();
   }
 

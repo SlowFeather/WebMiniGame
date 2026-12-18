@@ -5,6 +5,7 @@ module.exports = {
   mode: 'development',
   entry: {
     index: './src/index.ts',
+    coast: './src/coast.ts',
     brickGame: './src/brickGame.ts'
   },
   output: {
@@ -13,6 +14,7 @@ module.exports = {
     clean: true
   },
   resolve: {
+    alias: { 'three$': 'three/webgpu' },
     extensions: ['.ts', '.js']
   },
   module: {
@@ -29,6 +31,11 @@ module.exports = {
       template: 'src/index.html',
       filename: 'index.html',
       chunks: ['index']
+    }),
+    new HtmlWebpackPlugin({
+      template: 'src/coast.html',
+      filename: 'coast.html',
+      chunks: ['coast']
     }),
     new HtmlWebpackPlugin({
       template: 'src/brickGame.html',

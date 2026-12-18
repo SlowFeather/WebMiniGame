@@ -1,6 +1,6 @@
 # WebMiniGame
 
-面向浏览器 2D 游戏的 TypeScript 框架。用 `GameObject` 组织场景，用 `Component` 保存状态，用 `Script` 编写行为。Canvas 2D 默认保留上一帧，只重画变化影响的区域。示例是一个带全量重绘对照的星环轨道场景，不是 Unity 编辑器或 Unity 项目运行时。
+面向浏览器 2D 和 3D 游戏的 TypeScript 框架。用 `GameObject` 组织场景，用 `Component` 保存状态，用 `Script` 编写行为。2D 按脏区重画，3D 按需提交场景，二者共用调度器。没有持续更新任务时，引擎停止请求动画帧。
 
 ## 本地运行
 
@@ -12,9 +12,75 @@ npm test
 npm run build
 ```
 
-开发服务器地址见 `npm start` 的终端输出。生产构建在 `dist/`，可直接打开 `dist/index.html`，也可以将整个目录部署到静态服务器。图标随示例打包，场景纹理由本地代码生成。引擎入口是 `src/engine/index.ts`，示例入口是 `src/index.ts`。
+开发服务器地址见 `npm start` 的终端输出。测试使用 Node.js 24。生产构建在 `dist/`，将整个目录部署到静态服务器，建议开启 gzip 或 Brotli。示例的模型和纹理由本地代码生成，无需访问素材站点。
 
-## 最小示例
+| 页面 | 入口 | 内容 |
+| --- | --- | --- |
+| `/coast.html` | `src/coast.ts` | 3D 潮汐灯塔，切换 NPR 日景、PBR 黄昏，拖动旋转、滚轮或双指缩放、自动环绕 |
+| `/coast.html?backend=webgl2` | 同上 | 强制 WebGL 2，方便比较兼容性 |
+| `/index.html` | `src/index.ts` | 2D 星环轨道，局部重绘与全量重绘对照 |
+| `/brickGame.html` | `src/brickGame.ts` | 2D 打砖块 |
+
+## 3D 接入
+
+3D 模块独立打包，纯 2D 入口不引入 Three.js。使用独立的 `<canvas id="world" style="display:block;width:100%;height:100dvh"></canvas>`，不要在同一个画布上预先创建 2D 或 WebGL 上下文。请通过 CSS 固定布局尺寸，绘图缓冲区由引擎根据设备像素比和画质控制。
+
+```ts
+import { BoxGeometry, DirectionalLight, HemisphereLight, Mesh } from 'three/webgpu';
+import { GameObject } from './engine/core/GameObject';
+import { createGame3D, createSurface, Node3D } from './engine/3d';
+
+async function main() {
+  const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
+  const { engine, view } = await createGame3D({ canvas, quality: 'auto' });
+  const sun = view.own(new DirectionalLight(0xffefcd, 2.4));
+  sun.position.set(3, 5, 4);
+  view.scene.add(sun, view.own(new HemisphereLight(0xffffff, 0x687797, 1.3)));
+  const geometry = view.own(new BoxGeometry(2, 2, 2));
+  const material = createSurface(view, 'pbr', {
+    color: 0x20ba9d, metalness: 0.2, roughness: 0.42
+  });
+  const node = new GameObject('Player').addComponent(Node3D);
+  node.add(new Mesh(geometry, material)).setRotation(0.3, 0.6, 0);
+  canvas.onclick = () => node.setRotation(0.3, node.group.rotation.y + 0.25, 0);
+  engine.start();
+}
+main().catch(console.error);
+```
+
+- `createGame3D` 异步初始化 `WebGPURenderer`，注册 `Script` 和 `Render3D` 系统。默认优先 WebGPU，无法获取适配器或设备时尝试 WebGL 2。实际结果见 `view.backend`。初始化失败时捕获 Promise 拒绝，运行中设备丢失可通过 `onError` 显示重试入口。示例允许返回 2D。
+- `Node3D.group` 是 Three.js 的局部坐标组。每个对象建议挂一个 `Node3D`，通过 `GameObject.parent` 继承变换，`setActive(false)` 隐藏整个子树。3D 旋转用弧度，与 2D `Transform` 分开。`setPosition`、`setRotation`、`setScale` 和 `add` 自动请求绘制；直接改 Three.js 对象、灯光、材质或相机后应调用 `node.markDirty()` 或 `view.invalidate()`。修改投影参数还需 `view.camera.updateProjectionMatrix()`。
+- `createSurface(view, 'npr', ...)` 使用共享分段明暗纹理，`'pbr'` 使用金属度、粗糙度和可选法线贴图。灯塔示例还使用了环境光照、色调映射、静态阴影缓存与实例化。3D 依赖视锥剔除，画面改变时重绘可见场景，不复用 2D 的像素矩形裁剪，以免深度、阴影和反射出错。
+- `view.own(resource)` 登记几何体、贴图、材质、控件等共享资源，`engine.clear()` 时各释放一次。`createSurface` 自动登记材质，外部传入的贴图由调用方管理。销毁单个 `Node3D` 只移除节点，避免误释放共享数据。
+
+### 导入模型
+
+可选组件 `import { Model3D } from './engine/3d/Model3D'` 独立引入加载器。以下代码可放在 `main()` 内，替换方块构建逻辑：
+
+```ts
+const player = new GameObject('Player');
+const model = player.addComponent(Model3D);
+const asset = await model.load('/assets/player.glb');
+if (asset.animations.length) model.play(0);
+```
+
+可加载 glTF 2.0 URL、GLB URL 或独立 GLB 的 `ArrayBuffer`。按名称或序号播放，`model.play('jump', false)` 单次播放并停留在最后一帧；播放时设置 `model.enabled = false` 暂停，设回 `true` 继续。替换模型或销毁组件会释放该模型独占的数据。需要压缩扩展时，可给 `load` 的第二个参数传入配置了解码器的 `GLTFLoader`。不要把加载器拥有的资源转交给其他仍存活的对象。
+
+### 手机部署与测量
+
+在 Android、iOS 和 PC 上用 HTTPS 部署同一份 `dist/`，本机开发可使用 localhost。手机直接访问开发机的局域网 HTTP 地址时，可能只能走 WebGL 2。实际后端取决于浏览器、硬件和图形加速设置。测试时记录后端、画质、实际分辨率、帧时间和持续运行后的温度，不能用桌面模拟视口替代真机测量。
+
+`view.setQuality()` 可选 `auto`（最高 1.75 倍、240 万像素）、`eco`（最高 1 倍、90 万像素）和 `high`（最高 2 倍、400 万像素）。自适应档按 45 帧窗口调节分辨率。示例将节能档限制为 30 FPS，其他档为 60 FPS。游戏可单独调用 `engine.setTargetFPS(fps)`，它是上限而不是固定模拟步长。
+
+`view.getRenderStats()` 返回实际后端、像素比、提交帧数、跳过帧数及最近一帧的绘制调用和三角形数。首次切换 PBR 可能包含环境贴图预处理。Three.js 固定在 r187：该版本的 `render()` 会启动内部帧循环，`RenderSystem3D` 在提交后停止该循环。更新版本后要重新验证静止帧请求。
+
+在 Playwright CLI 打开 3D 示例、关闭自动环绕后，执行下列命令。检查读取画布像素、移动并复原相机，并在静止 500 毫秒内统计绘制和帧请求；请对两个后端及两种材质分别运行。
+
+```powershell
+npx --yes --package @playwright/cli playwright-cli --raw eval (Get-Content tests/pixels3d.js -Raw)
+```
+
+## 2D 接入
 
 在自己的页面中创建 `<canvas id="gameCanvas" width="800" height="600"></canvas>`，从 TypeScript 入口使用：
 

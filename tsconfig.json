@@ -1,8 +1,8 @@
 {
     "compilerOptions": {
       "target": "es2018",
-      "moduleResolution": "node",
-      "module": "es6",                   // 模块规范
+      "moduleResolution": "bundler",
+      "module": "esnext",                // 模块规范
       "strict": true,                    // 开启严格模式
       "outDir": "./dist",                // 编译输出目录
       "rootDir": "./src",                // 源码根目录

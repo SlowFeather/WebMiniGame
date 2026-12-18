@@ -32,7 +32,7 @@ export abstract class Component {
   // 激活状态变化时的回调
   onEnable(): void {}
   onDisable(): void {}
-  onTransformChanged?(): void;
+  onTransformChanged?(hierarchyChanged: boolean): void;
   
   // 设置enabled属性时触发回调
   setEnabled(value: boolean): void {
