@@ -16,10 +16,17 @@ npm run build
 
 | 页面 | 入口 | 内容 |
 | --- | --- | --- |
+| `/editor.html` | `src/editor.ts` | 3D 编辑器、AI 命令台、刚体模拟、动画和场景分块，附绯樱庭院示例 |
 | `/coast.html` | `src/coast.ts` | 3D 潮汐灯塔，切换 NPR 日景、PBR 黄昏，拖动旋转、滚轮或双指缩放、自动环绕 |
 | `/coast.html?backend=webgl2` | 同上 | 强制 WebGL 2，方便比较兼容性 |
 | `/index.html` | `src/index.ts` | 2D 星环轨道，局部重绘与全量重绘对照 |
 | `/brickGame.html` | `src/brickGame.ts` | 2D 打砖块 |
+
+## 场景编辑器和 AI
+
+打开 `/editor.html`，在场景树或视口选择对象，工具栏切换平移、旋转、缩放和吸附。右侧编辑属性，点击空白或文件菜单的“场景设置”可修改重力、相机和画质。播放时观察弹球碰撞和风旗蒙皮；暂停后可单步，停止恢复编辑状态。场景文件菜单支持浏览器本地存档和 JSON 导入导出。窄屏通过顶栏打开层级和属性抽屉。模型路径指向同源部署的 glTF/GLB；JSON 只保存引用，不嵌入模型。
+
+编辑器的 `window.GameAI.execute(command)`、右上角的 JSON 命令台和游戏里的 `SceneRuntime.execute(command)` 使用同一协议。[AI 开发指南和示例](docs/scene-ai.md) 包含调用顺序、参数、错误处理和边界。协议对外提供结构化工具调用，应用自己连接模型或代理。命令不执行任意 JavaScript。
 
 ## 3D 接入
 

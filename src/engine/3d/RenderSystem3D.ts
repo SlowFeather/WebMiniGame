@@ -74,6 +74,11 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
     return resource;
   }
 
+  /** Release an exclusively owned resource when its scene object is unloaded. */
+  release(resource: { dispose(): void }): void {
+    if (this.resources.delete(resource)) resource.dispose();
+  }
+
   setQuality(quality: Quality): void {
     this.resolution = new Resolution(quality);
     this.resize();

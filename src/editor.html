@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WebMini Studio · 场景编辑器</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;letter-spacing:0}
+:root{color-scheme:dark;--bg:#202225;--border:#383b3e;--field:#17191b;--sub:#adb2b8;--mint:#66e0b6;--active:#27463e}
+body{margin:0;background:var(--bg);color:#f0f2f4;font:13px/1.5 system-ui,"Microsoft YaHei",sans-serif;display:grid;
+ height:100vh;height:100dvh;grid-template:54px minmax(0,1fr) 28px / clamp(210px,18%,278px) minmax(0,1fr) clamp(290px,22%,340px);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit;outline-offset:1px;outline-color:var(--mint);min-width:0}
+button{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:7px;min-width:30px;height:30px;
+ background:none;border:0;border-radius:5px;padding:0 7px;cursor:pointer;color:#c1c7cc;white-space:nowrap}
+button:hover:enabled{background:#ffffff12;color:white}
+button:disabled{opacity:.35;cursor:default}
+button[aria-pressed=true]{color:var(--mint);background:var(--active)}
+button.primary{background:var(--mint);color:#122f24;font-weight:600;padding:0 13px}
+button.primary:hover:enabled{background:#86f5cd;color:#162622}
+svg{width:17px;height:17px;stroke-width:1.8;flex:none}
+input,select,textarea{background:var(--field);border:1px solid var(--border);border-radius:4px;padding:4px 7px;width:100%;height:30px}
+input[type=checkbox]{accent-color:var(--mint);width:15px;height:15px;margin:0}
+input[type=number]{appearance:textfield;font:12px ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+input::-webkit-inner-spin-button{appearance:none}
+input[type=range]{padding:0;accent-color:var(--mint);height:20px;cursor:pointer}
+input[type=color]{padding:1px;cursor:pointer}
+select{cursor:pointer}
+small{font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+.row,header,footer,h2,nav,.tools,.field,.identity,.search,.axis{display:flex;align-items:center;gap:8px;min-width:0}
+.grow{flex:1;min-width:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.divider{width:1px;height:18px;background:#484b4d;margin:0 5px;flex:none}
+header,footer{grid-column:1/-1;background:#191b1d;padding:0 14px;gap:4px}
+header{border-bottom:1px solid var(--border);position:relative;z-index:5}
+header strong{display:flex;align-items:center;gap:9px;font-size:15px;margin-right:7px;white-space:nowrap}
+header strong svg{width:25px;height:25px;color:var(--mint);stroke-width:2.2}
+#title{max-width:160px;font-weight:500;color:#e4e8ea}
+#title span{max-width:112px}
+nav{position:absolute;left:50%;transform:translateX(-50%);background:#282b2e;border:1px solid var(--border);border-radius:6px;padding:2px;gap:2px}
+nav button{width:36px}
+#play{color:var(--mint)}
+#play svg{fill:currentColor}
+#console{color:var(--mint);font-weight:500;border:1px solid #417362;margin-left:8px;padding:0 11px}
+footer{border-top:1px solid var(--border);font-size:11px;line-height:1;color:var(--sub);gap:13px;white-space:nowrap}
+footer svg{width:14px;height:14px}
+#backend{color:var(--mint)}
+#notice{color:#ffb9a2;min-width:0;overflow:hidden;text-overflow:ellipsis}
+aside{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;z-index:3;background:var(--bg)}
+#hierarchy{border-right:1px solid var(--border)}
+#inspector{border-left:1px solid var(--border)}
+h2{height:45px;flex:none;font-size:13px;font-weight:600;margin:0;padding:0 12px 0 15px;border-bottom:1px solid var(--border)}
+h2>svg{color:#adb4bb;width:16px}
+.search{position:relative;margin:12px 12px 7px}
+.search svg{position:absolute;left:9px;color:#939aa2;width:15px}
+.search input{padding-left:31px}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#45494d transparent}
+#tree{padding:0 7px 10px;flex:1}
+.tree-item{height:32px;gap:1px;color:#cbd0d6;border-radius:4px}
+.tree-item:hover{background:#2a2d30}
+.tree-item.chosen{background:var(--active);color:#93f5cf}
+.tree-item button{color:inherit;height:28px;padding:0 4px;min-width:21px}
+.tree-item .pick{flex:1;min-width:0;justify-content:flex-start}
+.tree-item .eye{color:#8d969d}
+.tree-item svg{width:15px}
+.tree-item .pick svg{color:#9dbbd2}
+.tree-item[data-kind=light] .pick svg{color:#efc675}
+.tree-item[data-kind=prefab] .pick svg{color:#bfaddc}
+.tree-item.chosen svg{color:var(--mint)}
+.tree-item.muted .pick{opacity:.48}
+#chunks{padding:7px 12px 12px;max-height:24vh}
+#chunks button{display:flex;width:100%;justify-content:flex-start;padding:0 4px}
+#chunks small{margin-left:auto}
+#chunks [data-state=ready]{color:var(--mint)}
+#chunks [data-state=failed]{color:#fb9984}
+#layers{border-top:1px solid var(--border)}
+#fields{flex:1}
+.identity{padding:14px}
+.identity input[type=text]{font-weight:600}
+.identity svg{color:var(--mint);width:21px;height:21px}
+.section{padding:11px 14px 14px;border-top:1px solid var(--border)}
+.section h3{margin:0 0 9px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.section h3 svg{width:15px;color:#bac1c6}
+.section h3 input{margin-left:auto}
+.section h3:last-child{margin-bottom:0}
+.field{margin-top:7px;min-height:25px;color:var(--sub);font-size:12px}
+.field>span:first-child{width:54px;flex:none}
+.field>:not(span){color:#e0e4e8}
+.field output{min-width:30px;text-align:right;font-family:Consolas,monospace}
+.axis{position:relative;gap:0;flex:1}
+.axis b{position:absolute;left:6px;font:11px/1 Consolas,monospace;color:#ff8584;pointer-events:none}
+.axis:nth-of-type(2) b{color:#7add9e}
+.axis:nth-of-type(3) b{color:#82b9ff}
+.axis input{padding:4px 3px 4px 19px}
+.field small{font:12px Consolas,monospace}
+.field select{font-size:12px}
+.field input[type=color]{flex:0 0 44px}
+.danger:hover:enabled{color:#ff9696}
+main{position:relative;min-height:0;min-width:0;background:#414b55;overflow:hidden}
+#world{display:block;width:100%;height:100%;touch-action:none}
+.tools{position:absolute;top:14px;left:14px;padding:4px;border:1px solid #ffffff1f;background:#1e2125f5;border-radius:7px;gap:3px;
+ box-shadow:0 3px 12px #1113}
+.tools button{width:32px;height:32px}
+#viewtools{left:auto;right:14px}
+#axes{position:absolute;right:17px;bottom:16px;width:78px;height:78px;pointer-events:none}
+#viewlabel{position:absolute;bottom:14px;left:14px;display:flex;align-items:center;gap:7px;color:#f2f4f6;
+ padding:5px 9px;font-size:11px;background:#15171acf;border-radius:4px;pointer-events:none}
+#viewlabel svg{width:14px;height:14px;color:var(--mint)}
+#loading{position:absolute;inset:0;display:grid;place-content:center;padding:22px;background:#222629}
+#loading a{color:var(--mint)}
+dialog,.popover{background:#232629;color:inherit;border:1px solid #474c50;border-radius:8px;box-shadow:0 12px 48px #0006;padding:0}
+dialog{width:min(520px,94vw);max-height:90dvh}
+dialog::backdrop{background:#090b0e85}
+dialog form{padding:15px;display:grid;gap:12px}
+dialog textarea,dialog pre{resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;background:#17191b;
+ margin:0;padding:12px;font:13px/1.55 Consolas,monospace;border-radius:4px}
+dialog textarea{height:min(260px,38dvh)}
+dialog pre{max-height:24dvh;color:#a4f5d5}
+.popover{position:fixed;z-index:9;max-height:72dvh;overflow:auto;padding:5px;min-width:166px}
+.popover button{display:flex;justify-content:flex-start;width:100%;height:33px}
+.popover button svg{margin-right:4px}
+.mobile,#shade{display:none}
+@media(max-width:1080px){
+ body{grid-template-columns:200px minmax(0,1fr) 278px}
+ header{padding:0 8px}
+ header strong span,#console span{display:none}
+ #title{max-width:110px}
+ #viewtools{top:auto;bottom:14px;right:auto;left:14px}
+ #viewlabel{display:none}
+ .field{gap:5px}
+}
+@media(max-width:880px){
+ body{grid-template-columns:1fr;grid-template-rows:50px minmax(0,1fr) 28px}
+ main{grid-column:1;grid-row:2}
+ .mobile{display:inline-flex}
+ .desktop,header>.divider,header strong,#title,#title span,#tris{display:none}
+ header{gap:1px;justify-content:space-between}
+ nav{position:static;transform:none;gap:0;border:0;background:none}
+ nav button,header button{width:29px;min-width:27px;padding:0 4px}
+ #console{padding:0;margin:0}
+ header>.grow{display:none}
+ aside{display:none;position:fixed;top:50px;bottom:28px;width:min(86vw,315px);box-shadow:0 6px 22px #0004}
+ #hierarchy{left:0}
+ #inspector{right:0}
+ aside.open{display:flex}
+ #shade:not([hidden]){display:block;position:fixed;inset:50px 0 28px;background:#0004;z-index:2}
+ .tools{top:10px;left:10px}
+ #viewtools{left:10px;bottom:10px}
+ footer{padding:0 9px;gap:8px}
+}
+@media(max-width:365px){#redo,#undo{display:none}}
+@media(max-height:480px){#layers,#chunks,#axes{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <strong><i data-icon="box"></i><span>WebMini Studio</span></strong>
+  <div class="divider"></div>
+  <button id="title" title="场景文件"><span class="cut"></span><i data-icon="chevron-down"></i></button>
+  <button class="mobile" id="files" title="场景文件"><i data-icon="folder-open"></i></button>
+  <button class="mobile" id="treeButton" title="层级"><i data-icon="list-tree"></i></button>
+  <div class="grow"></div>
+  <nav>
+    <button id="play" title="播放"><i data-icon="play"></i></button>
+    <button id="pause" title="暂停"><i data-icon="pause"></i></button>
+    <button id="step" title="前进一帧"><i data-icon="step-forward"></i></button>
+    <button id="stop" title="停止并还原"><i data-icon="square"></i></button>
+  </nav>
+  <button id="undo" title="撤销"><i data-icon="undo-2"></i></button>
+  <button id="redo" title="重做"><i data-icon="redo-2"></i></button>
+  <div class="divider"></div>
+  <button class="desktop" id="save" title="本地保存"><i data-icon="save"></i></button>
+  <button class="desktop" id="download" title="导出场景"><i data-icon="download"></i></button>
+  <button class="mobile" id="propsButton" title="属性"><i data-icon="sliders-horizontal"></i></button>
+  <button id="console" title="AI 命令台"><i data-icon="square-terminal"></i><span>AI 命令台</span></button>
+</header>
+<aside id="hierarchy">
+  <h2><i data-icon="list-tree"></i>场景层级<small id="count"></small><div class="grow"></div>
+    <button id="add" title="添加对象"><i data-icon="plus"></i></button></h2>
+  <label class="search"><i data-icon="search"></i><input type="search" id="search" placeholder="搜索对象" aria-label="搜索对象"></label>
+  <div class="scroll" id="tree"></div>
+  <h2 id="layers"><i data-icon="layers"></i>场景分块<small id="chunkCount"></small><div class="grow"></div>
+    <button id="addChunk" title="添加分块"><i data-icon="plus"></i></button></h2>
+  <div class="scroll" id="chunks"></div>
+</aside>
+<main>
+  <canvas id="world" aria-label="3D 场景"></canvas>
+  <div class="tools" id="tools">
+    <button id="select" title="选择"><i data-icon="mouse-pointer-2"></i></button>
+    <button id="translate" title="移动"><i data-icon="move"></i></button>
+    <button id="rotate" title="旋转"><i data-icon="rotate-3d"></i></button>
+    <button id="scale" title="缩放"><i data-icon="scaling"></i></button>
+    <div class="divider"></div>
+    <button id="snap" title="网格吸附"><i data-icon="magnet"></i></button>
+  </div>
+  <div class="tools" id="viewtools">
+    <button id="grid" title="显示网格" aria-pressed="true"><i data-icon="grid-3x3"></i></button>
+    <button id="focus" title="聚焦选中对象"><i data-icon="focus"></i></button>
+    <button id="home" title="还原视角"><i data-icon="house"></i></button>
+  </div>
+  <div id="viewlabel"><i data-icon="orbit"></i>透视视图</div>
+  <canvas id="axes" width="156" height="156"></canvas>
+  <div id="loading">正在加载场景…</div>
+</main>
+<aside id="inspector">
+  <h2><i data-icon="sliders-horizontal"></i>属性检查器<div class="grow"></div>
+    <button id="duplicate" title="复制对象"><i data-icon="copy"></i></button>
+    <button id="delete" title="删除对象" class="danger"><i data-icon="trash-2"></i></button></h2>
+  <div class="scroll" id="fields"></div>
+</aside>
+<footer>
+  <span class="row" id="backend"></span><span id="status"></span><div class="grow" id="notice" role="status"></div>
+  <span id="calls"></span><span id="tris"></span><span id="size"></span>
+</footer>
+<div id="shade" hidden></div>
+<div class="popover" id="menu" hidden></div>
+<input id="import" type="file" accept=".json,application/json" hidden>
+<dialog id="dialog">
+  <h2><i data-icon="square-terminal"></i><span class="grow" id="caption"></span><button title="关闭" id="close"><i data-icon="x"></i></button></h2>
+  <form id="form">
+    <select id="examples" aria-label="命令示例"></select>
+    <textarea id="json" spellcheck="false" aria-label="内容"></textarea>
+    <pre id="output" hidden></pre>
+    <div class="row"><button type="button" id="removeChunk" class="danger">删除分块</button><div class="grow"></div>
+      <button class="primary" id="submit" type="submit">执行</button></div>
+  </form>
+</dialog>
+</body>
+</html>

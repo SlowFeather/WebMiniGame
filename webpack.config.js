@@ -6,6 +6,7 @@ module.exports = {
   entry: {
     index: './src/index.ts',
     coast: './src/coast.ts',
+    editor: './src/editor.ts',
     brickGame: './src/brickGame.ts'
   },
   output: {
@@ -27,6 +28,11 @@ module.exports = {
     ]
   },
   plugins: [
+    new HtmlWebpackPlugin({
+      template: 'src/editor.html',
+      filename: 'editor.html',
+      chunks: ['editor']
+    }),
     new HtmlWebpackPlugin({
       template: 'src/index.html',
       filename: 'index.html',
