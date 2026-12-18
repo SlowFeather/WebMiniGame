@@ -1,4 +1,6 @@
 import { Component } from '../core/Component';
+import { Engine } from '../core/Engine';
+import type { RenderSystem } from '../system/RenderSystem';
 
 export abstract class UIElement extends Component {
   static readonly componentTypeName: string = 'UIElement';
@@ -27,12 +29,17 @@ export abstract class UIElement extends Component {
     if (!this.domElement) return;
     
     const transform = this.gameObject.transform;
-    const x = transform.position.x - this.width * this.pivot.x;
-    const y = transform.position.y - this.height * this.pivot.y;
+    const renderer = Engine.instance.getSystem<RenderSystem>('Render') ??
+      Engine.instance.getSystem<RenderSystem>('RenderSystem');
+    const point = renderer?.worldToScreen(transform.position.x, transform.position.y) ?? transform.position;
+    const x = point.x - this.width * this.pivot.x;
+    const y = point.y - this.height * this.pivot.y;
     
     const value = `translate(${x}px, ${y}px) rotate(${transform.rotation}deg) scale(${transform.scale.x}, ${transform.scale.y})`;
     if (this.lastTransform === value) return;
     this.lastTransform = value;
+    this.domElement.style.width = `${this.width}px`;
+    this.domElement.style.height = `${this.height}px`;
     this.domElement.style.transform = value;
   }
 }

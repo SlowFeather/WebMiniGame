@@ -229,6 +229,7 @@ export class Engine {
     if (this.running) return;
     this.running = true;
     this.lastCleanupTime = this.lastReport = 0;
+    this.lastFrameTime = undefined;
     this.time.reset();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visibilityChanged);
     this.eventSystem.emit('engine:start');
@@ -263,16 +264,38 @@ export class Engine {
       return;
     }
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (this.sleeping) this.time.resume();
+    if (this.sleeping) {
+      this.time.resume();
+      this.lastFrameTime = undefined;
+    }
     this.sleeping = false;
     this.animationFrameId = requestAnimationFrame(this.loop);
   }
 
   private lastCleanupTime = 0;
+  private targetFPS = 120;
+  private lastFrameTime?: number;
 
-  private loop = (): void => {
+  setTargetFPS(fps: number): void {
+    if (!Number.isFinite(fps) || fps <= 0) throw new RangeError('Invalid target FPS');
+    this.targetFPS = fps;
+    this.lastFrameTime = undefined;
+  }
+
+  getTargetFPS(): number { return this.targetFPS; }
+
+  private loop = (timestamp?: number): void => {
     this.animationFrameId = null;
     if (!this.running || (typeof document !== 'undefined' && document.hidden)) return;
+    if (timestamp !== undefined) {
+      const interval = 1000 / this.targetFPS;
+      const elapsed = timestamp - (this.lastFrameTime ?? timestamp - interval);
+      if (elapsed + 0.5 < interval) {
+        this.requestFrame();
+        return;
+      }
+      this.lastFrameTime = timestamp - ((elapsed + 0.5) % interval - 0.5);
+    }
     this.inFrame = true;
     this.sleeping = this.requested = false;
     this.time.update();
@@ -427,6 +450,7 @@ export class Engine {
       time: {
         totalTime: this.time.totalTime,
         deltaTime: this.time.deltaTime,
+        targetFPS: this.targetFPS,
         fps: !this.sleeping && this.time.deltaTime > 0 ? Math.round(1 / this.time.deltaTime) : 0
       }
     };
