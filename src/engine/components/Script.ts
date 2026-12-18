@@ -1,6 +1,7 @@
 import { Component } from '../core/Component';
 
 export abstract class Script extends Component {
+  static readonly componentTypeName: string = 'Script';
   // 生命周期方法
   abstract start(): void;
   abstract update(deltaTime: number): void;

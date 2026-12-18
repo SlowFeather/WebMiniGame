@@ -2,8 +2,12 @@ import { ComponentSystem } from '../core/ComponentSystem';
 import { Transform } from '../components/Transform';
 
 export class TransformSystem extends ComponentSystem<Transform> {
+  accepts(transform: Transform): boolean {
+    return transform.isMoving;
+  }
+
   getComponentTypes(): string[] {
-    return ['TransformSystem'];
+    return ['Transform'];
   }
   
   // Transform系统应该最先执行
@@ -16,8 +20,7 @@ export class TransformSystem extends ComponentSystem<Transform> {
       if (!transform.enabled) continue;
       
       // 更新位置
-      transform.position.x += transform.velocity.x * deltaTime;
-      transform.position.y += transform.velocity.y * deltaTime;
+      transform.translate(transform.velocity.x * deltaTime, transform.velocity.y * deltaTime);
       
       // 更新旋转
       transform.rotation += transform.angularVelocity * deltaTime;

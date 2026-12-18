@@ -4,6 +4,14 @@ import { EventSystem, EventTiming } from './EventSystem';
 import { ResourceManager } from './ResourceManager';
 import { Time } from './Time';
 import { GameObject } from './GameObject';
+import type { RenderSystem } from '../system/RenderSystem';
+
+interface SystemGroup {
+  system: ComponentSystem;
+  types: string[];
+  members: Set<Component>;
+  snapshot?: Component[];
+}
 
 // 组件工厂注册表
 type ComponentConstructor = new () => Component;
@@ -22,16 +30,20 @@ export function getComponentConstructor(typeName: string): ComponentConstructor 
 export class Engine {
   private static _instance: Engine;
   private systems = new Map<string, ComponentSystem>();
-  private systemsPrioritySorted: ComponentSystem[] = [];
-  private componentMap = new Map<string, Component[]>();
-  private activeComponentsCache = new Map<string, Component[]>();
+  private groups: SystemGroup[] = [];
+  private componentMap = new Map<string, Set<Component>>();
+  private activeComponentsCache = new Map<string, Set<Component>>();
+  private componentTypes = new Map<Component, string[]>();
   private gameObjects = new Map<number, GameObject>();
   private running = false;
   private animationFrameId: number | null = null;
   
   // 性能监控
-  private performanceMonitoring = true;
-  private systemPerformance = new Map<string, any>();
+  private performanceMonitoring = false;
+  private lastReport = 0;
+  private inFrame = false;
+  private requested = false;
+  private sleeping = true;
   
   public readonly eventSystem = EventSystem.instance;
   public readonly resourceManager = ResourceManager.instance;
@@ -39,7 +51,7 @@ export class Engine {
 
   private constructor() {
     this.setupHotReload();
-    this.setupPerformanceMonitoring();
+    this.eventSystem.onFrameRequested = () => this.requestFrame();
   }
 
   static get instance(): Engine {
@@ -51,97 +63,82 @@ export class Engine {
 
   // 注册系统
   registerSystem(systemName: string, system: ComponentSystem): void {
-    console.log(`Registering system: ${systemName}`);
+    const old = this.systems.get(systemName);
+    if (old === system) return;
+    if (old) {
+      old.onDestroy();
+      this.groups = this.groups.filter(group => group.system !== old);
+    }
     this.systems.set(systemName, system);
-    
-    // 获取系统处理的组件类型
-    const componentTypes = system.getComponentTypes();
-    
-    // 为每个组件类型创建数组和缓存
-    componentTypes.forEach(componentType => {
-      if (!this.componentMap.has(componentType)) {
-        this.componentMap.set(componentType, []);
-        this.activeComponentsCache.set(componentType, []);
+    const group: SystemGroup = { system, types: system.getComponentTypes(), members: new Set() };
+    for (const type of group.types) {
+      for (const component of this.activeComponentsCache.get(type) ?? []) {
+        if (system.accepts(component)) group.members.add(component);
       }
-    });
-    
-    // 按优先级重新排序系统
-    this.updateSystemPriority();
-    
+    }
+    this.groups.push(group);
+    this.groups.sort((a, b) => a.system.getPriority() - b.system.getPriority());
     system.onInit();
-  }
-
-  // 更新系统优先级排序
-  private updateSystemPriority(): void {
-    this.systemsPrioritySorted = Array.from(this.systems.values())
-      .sort((a, b) => a.getPriority() - b.getPriority());
+    this.requestFrame();
   }
 
   // 注册组件
   registerComponent(component: Component): void {
-    const typeName = component.getTypeName();
-    let components = this.componentMap.get(typeName);
-    if (!components) {
-      components = [];
-      this.componentMap.set(typeName, components);
-      this.activeComponentsCache.set(typeName, []);
+    const types = new Set([component.getTypeName()]);
+    // Stable keys survive class name mangling in the production bundle.
+    for (let ctor = component.constructor as typeof Component; ctor.componentTypeName;
+         ctor = Object.getPrototypeOf(ctor)) {
+      if (Object.prototype.hasOwnProperty.call(ctor, 'componentTypeName')) {
+        types.add(ctor.componentTypeName);
+      }
     }
-    components.push(component);
-    
-    // 如果组件已激活，添加到激活缓存
-    if (component.enabled && component.gameObject?.isActive) {
-      this.addToActiveCache(typeName, component);
+    this.componentTypes.set(component, [...types]);
+    for (const type of types) {
+      if (!this.componentMap.has(type)) {
+        this.componentMap.set(type, new Set());
+        this.activeComponentsCache.set(type, new Set());
+      }
+      this.componentMap.get(type)!.add(component);
     }
-    
-    console.log(`Registered component: ${typeName}, total: ${components.length}`);
+    this.onComponentStateChanged(component);
   }
 
   // 注销组件
   unregisterComponent(component: Component): void {
-    const typeName = component.getTypeName();
-    const components = this.componentMap.get(typeName);
-    if (components) {
-      const index = components.indexOf(component);
-      if (index > -1) {
-        components.splice(index, 1);
-        this.removeFromActiveCache(typeName, component);
-      }
+    for (const type of this.componentTypes.get(component) ?? []) {
+      this.componentMap.get(type)!.delete(component);
     }
+    this.syncGroups(component, false);
+    this.componentTypes.delete(component);
   }
 
   // 组件状态改变时更新缓存
   onComponentStateChanged(component: Component): void {
-    const typeName = component.getTypeName();
-    if (component.enabled && component.gameObject?.isActive) {
-      this.addToActiveCache(typeName, component);
-    } else {
-      this.removeFromActiveCache(typeName, component);
-    }
+    this.syncGroups(component, component.enabled && component.gameObject.isActiveInHierarchy());
   }
 
-  // 添加到激活缓存
-  private addToActiveCache(typeName: string, component: Component): void {
-    const cache = this.activeComponentsCache.get(typeName);
-    if (cache && !cache.includes(component)) {
-      cache.push(component);
+  private syncGroups(component: Component, active: boolean): void {
+    const types = this.componentTypes.get(component);
+    if (!types) return;
+    for (const type of types) {
+      const cache = this.activeComponentsCache.get(type)!;
+      if (active) cache.add(component);
+      else cache.delete(component);
     }
-  }
-
-  // 从激活缓存移除
-  private removeFromActiveCache(typeName: string, component: Component): void {
-    const cache = this.activeComponentsCache.get(typeName);
-    if (cache) {
-      const index = cache.indexOf(component);
-      if (index > -1) {
-        cache.splice(index, 1);
-      }
+    for (const group of this.groups) {
+      if (!group.types.some(type => types.includes(type))) continue;
+      const included = active && group.system.accepts(component);
+      if (group.members.has(component) === included) continue;
+      if (included) group.members.add(component);
+      else group.members.delete(component);
+      group.snapshot = undefined;
     }
+    this.requestFrame();
   }
 
   // 注册游戏对象
   registerGameObject(gameObject: GameObject): void {
     this.gameObjects.set(gameObject.id, gameObject);
-    console.log(`Registered GameObject: ${gameObject.name} (ID: ${gameObject.id})`);
   }
 
   // 注销游戏对象
@@ -170,22 +167,22 @@ export class Engine {
 
   // 获取组件数量
   getComponentCount(typeName: string): number {
-    return this.componentMap.get(typeName)?.length || 0;
+    return this.componentMap.get(typeName)?.size || 0;
   }
 
   // 获取激活的组件数量
   getActiveComponentCount(typeName: string): number {
-    return this.activeComponentsCache.get(typeName)?.length || 0;
+    return this.activeComponentsCache.get(typeName)?.size || 0;
   }
 
   // 获取所有组件
   getComponentsByType(typeName: string): Component[] {
-    return this.componentMap.get(typeName) || [];
+    return Array.from(this.componentMap.get(typeName) ?? []);
   }
 
   // 获取激活的组件
   getActiveComponentsByType(typeName: string): Component[] {
-    return this.activeComponentsCache.get(typeName) || [];
+    return Array.from(this.activeComponentsCache.get(typeName) ?? []);
   }
 
   // 获取系统
@@ -201,31 +198,19 @@ export class Engine {
   // 获取组件统计
   getComponentStats(): { [key: string]: { total: number, active: number } } {
     const stats: { [key: string]: { total: number, active: number } } = {};
-    for (const [typeName, components] of this.componentMap) {
-      stats[typeName] = {
-        total: components.length,
-        active: this.activeComponentsCache.get(typeName)?.length || 0
-      };
+    for (const component of this.componentTypes.keys()) {
+      const type = component.getTypeName();
+      const entry = stats[type] ??= { total: 0, active: 0 };
+      entry.total++;
+      if (this.activeComponentsCache.get(type)?.has(component)) entry.active++;
     }
     return stats;
-  }
-
-  // 设置性能监控
-  private setupPerformanceMonitoring(): void {
-    if (!this.performanceMonitoring) return;
-    
-    // 每秒输出性能报告
-    setInterval(() => {
-      if (this.running) {
-        this.outputPerformanceReport();
-      }
-    }, 1000);
   }
 
   // 输出性能报告
   private outputPerformanceReport(): void {
     console.group('Engine Performance Report');
-    console.log('FPS:', Math.round(1000 / this.time.deltaTime));
+    console.log('FPS:', this.time.deltaTime > 0 ? Math.round(1 / this.time.deltaTime) : 0);
     console.log('GameObjects:', this.gameObjects.size);
     console.log('Component Stats:', this.getComponentStats());
     
@@ -242,32 +227,54 @@ export class Engine {
   // 主循环
   start(): void {
     if (this.running) return;
-    
-    console.log('Starting engine...');
-    console.log('Registered systems:', this.getSystemNames());
-    console.log('Component stats:', this.getComponentStats());
-    
     this.running = true;
+    this.lastCleanupTime = this.lastReport = 0;
     this.time.reset();
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visibilityChanged);
     this.eventSystem.emit('engine:start');
-    this.loop();
+    if (this.animationFrameId === null) this.loop();
   }
 
   stop(): void {
+    if (!this.running) return;
     this.running = false;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.visibilityChanged);
+    this.sleep();
+    this.eventSystem.emit('engine:stop');
+  }
+
+  private sleep(): void {
+    this.sleeping = true;
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
-    this.eventSystem.emit('engine:stop');
   }
 
-  private frameCount = 0;
+  private visibilityChanged = (): void => {
+    if (document.hidden) this.sleep();
+    else this.requestFrame();
+  };
+
+  requestFrame(): void {
+    if (!this.running || this.animationFrameId !== null) return;
+    if (this.inFrame) {
+      this.requested = true;
+      return;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (this.sleeping) this.time.resume();
+    this.sleeping = false;
+    this.animationFrameId = requestAnimationFrame(this.loop);
+  }
+
   private lastCleanupTime = 0;
 
   private loop = (): void => {
-    if (!this.running) return;
-
+    this.animationFrameId = null;
+    if (!this.running || (typeof document !== 'undefined' && document.hidden)) return;
+    this.inFrame = true;
+    this.sleeping = this.requested = false;
     this.time.update();
     const deltaTime = this.time.deltaTime;
     
@@ -276,19 +283,11 @@ export class Engine {
     
     // 更新所有系统（按优先级顺序）
     let systemsUpdated = 0;
-    for (const system of this.systemsPrioritySorted) {
-      const componentTypes = system.getComponentTypes();
-      const allComponents: Component[] = [];
-      
-      // 从缓存中收集激活的组件
-      componentTypes.forEach(componentType => {
-        const activeComponents = this.activeComponentsCache.get(componentType) || [];
-        allComponents.push(...activeComponents);
-      });
-      
-      if (allComponents.length > 0) {
+    for (const group of this.groups) {
+      const { system, members } = group;
+      if (members.size || system.updateWhenEmpty) {
         try {
-          system.performUpdate(deltaTime, allComponents);
+          system.performUpdate(deltaTime, group.snapshot ??= Array.from(members));
           systemsUpdated++;
         } catch (error) {
           console.error(`Error updating system ${system.constructor.name}:`, error);
@@ -299,6 +298,7 @@ export class Engine {
     // 处理更新后的延迟事件
     this.eventSystem.processDeferredEvents(EventTiming.UPDATE);
     this.eventSystem.processDeferredEvents(EventTiming.POST_UPDATE);
+    this.eventSystem.processDeferredEvents(EventTiming.RENDER);
     
     // 触发更新事件
     this.eventSystem.emit('engine:update', { deltaTime, systemsUpdated });
@@ -311,13 +311,23 @@ export class Engine {
     
     // 处理帧结束事件
     this.eventSystem.processDeferredEvents(EventTiming.END_FRAME);
+    this.eventSystem.emit('engine:afterFrame');
 
-    this.animationFrameId = requestAnimationFrame(this.loop);
+    if (this.performanceMonitoring && this.time.totalTime - this.lastReport >= 1) {
+      this.outputPerformanceReport();
+      this.lastReport = this.time.totalTime;
+    }
+    this.inFrame = false;
+    if (this.requested || this.eventSystem.needsFrame() ||
+        this.groups.some(group => group.system.needsNextFrame(group.snapshot ??= Array.from(group.members)))) {
+      this.requestFrame();
+    } else {
+      this.sleeping = true;
+    }
   };
 
   // 清理
   clear(): void {
-    console.log('Clearing engine...');
     this.stop();
 
     // 销毁所有游戏对象
@@ -332,42 +342,33 @@ export class Engine {
       system.onDestroy();
     }
     this.systems.clear();
-    this.systemsPrioritySorted = [];
+    this.groups = [];
 
     // 清理组件映射和缓存
     this.componentMap.clear();
     this.activeComponentsCache.clear();
+    this.componentTypes.clear();
 
     // 清理资源
     this.resourceManager.clear();
     
     this.eventSystem.emit('engine:clear');
+    this.eventSystem.clear();
   }
 
   // 热重启
   restart(): void {
-    console.log('Restarting engine...');
-    this.eventSystem.emit('engine:restart');
     this.stop();
-    this.clear();
-    
-    // 等待一帧再重启
-    setTimeout(() => {
-      this.start();
-    }, 16);
+    this.eventSystem.emit('engine:restart');
+    this.start();
   }
 
   // 强制渲染一帧
   forceRender(): void {
-    console.log('Forcing render...');
-    const renderSystem = this.systems.get('Render');
-    if (renderSystem) {
-      const renderComponents = this.getActiveComponentsByType('ShapeRenderer')
-        .concat(this.getActiveComponentsByType('SpriteRenderer'));
-      console.log('Render components found:', renderComponents.length);
-      renderSystem.performUpdate(0.016, renderComponents);
-    } else {
-      console.warn('Render system not found!');
+    for (const group of this.groups) {
+      const render = group.system as RenderSystem;
+      if (typeof render.renderNow !== 'function') continue;
+      render.renderNow(group.snapshot ??= Array.from(group.members));
     }
   }
 
@@ -397,7 +398,7 @@ export class Engine {
       });
 
       // 开发环境下的模块热替换支持
-      if ((module as any).hot) {
+      if (typeof module !== 'undefined' && (module as any).hot) {
         (module as any).hot.accept(() => {
           console.log('Hot reload detected, restarting engine...');
           this.restart();
@@ -412,17 +413,21 @@ export class Engine {
     for (const [name, system] of this.systems) {
       systemStats[name] = system.getPerformanceStats();
     }
+
+    const renderSystem = this.getSystem<RenderSystem>('Render') || this.getSystem<RenderSystem>('RenderSystem');
     
     return {
       running: this.running,
+      sleeping: this.sleeping,
       systems: this.getSystemNames(),
       gameObjects: this.gameObjects.size,
       componentStats: this.getComponentStats(),
       systemPerformance: systemStats,
+      renderStats: renderSystem?.getRenderStats?.(),
       time: {
         totalTime: this.time.totalTime,
         deltaTime: this.time.deltaTime,
-        fps: Math.round(1000 / this.time.deltaTime)
+        fps: !this.sleeping && this.time.deltaTime > 0 ? Math.round(1 / this.time.deltaTime) : 0
       }
     };
   }

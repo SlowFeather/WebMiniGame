@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/render.test.cjs",
     "build": "webpack --mode production",
     "start": "webpack serve --open --mode development"
   },
@@ -20,6 +22,7 @@
     "webpack-dev-server": "^5.2.2"
   },
   "dependencies": {
+    "lucide": "^1.94.0",
     "perf_hooks": "^0.0.1",
     "ts-node": "^10.9.2"
   }

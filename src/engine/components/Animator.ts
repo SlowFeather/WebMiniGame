@@ -16,7 +16,13 @@ export class Animator extends Component {
   public clips: Map<string, AnimationClip> = new Map();
   public currentClip: string | null = null;
   public speed: number = 1.0;
-  public playing: boolean = false;
+  private _playing = false;
+  get playing(): boolean { return this._playing; }
+  set playing(value: boolean) {
+    if (this._playing === value) return;
+    this._playing = value;
+    this.gameObject?.refreshComponent(this);
+  }
   
   private currentTime: number = 0;
   private lastFrameIndex: number = 0;
@@ -40,8 +46,8 @@ export class Animator extends Component {
       this.currentClip = clipName;
       this.currentTime = 0;
       this.lastFrameIndex = 0;
-      this.playing = true;
     }
+    this.playing = true;
   }
 
   stop(): void {

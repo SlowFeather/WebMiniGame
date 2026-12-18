@@ -1,7 +1,6 @@
 import { ComponentSystem } from '../core/ComponentSystem';
 import { Component } from '../core/Component';
 import { Rigidbody } from '../components/Rigidbody';
-import { Transform } from '../components/Transform';
 import { Collider } from '../components/Collider';
 import { Script } from '../components/Script'; // 添加Script导入
 import { Engine } from '../core/Engine';
@@ -9,7 +8,7 @@ import { Vector2 } from '../core/Vector2';
 
 export class PhysicsSystem extends ComponentSystem {
   getComponentTypes(): string[] {
-    return ['PhysicsSystem'];
+    return ['Rigidbody'];
   }
   public gravity: Vector2 = new Vector2(0, 980); // 像素/秒²
   private collisionPairs: Map<string, boolean> = new Map();
@@ -38,7 +37,7 @@ export class PhysicsSystem extends ComponentSystem {
       rb.velocity = rb.velocity.multiply(1 - rb.drag * deltaTime);
       
       // 更新位置
-      transform.velocity = rb.velocity;
+      transform.velocity.setFrom(rb.velocity);
       
       // 角速度
       const angularAcceleration = rb.getTorque() / rb.mass;
@@ -55,21 +54,8 @@ export class PhysicsSystem extends ComponentSystem {
   }
 
   private checkCollisions(): void {
-    const gameObjects = Engine.instance.getAllGameObjects();
-    const colliders: Array<{ gameObject: any, collider: Collider }> = [];
-    
-    // 收集所有碰撞器 - 修复类型错误
-    for (const go of gameObjects) {
-      // 使用getAllComponents然后过滤，避免传递抽象类构造函数
-      const allComponents = go.getAllComponents();
-      const collider = allComponents.find((component): component is Collider => 
-        component instanceof Collider
-      );
-      
-      if (collider && collider.enabled) {
-        colliders.push({ gameObject: go, collider });
-      }
-    }
+    const active = Engine.instance.getActiveComponentsByType('Collider') as Collider[];
+    const colliders = active.map(collider => ({ gameObject: collider.gameObject, collider }));
     
     // 新的碰撞对
     const newCollisionPairs = new Map<string, boolean>();
@@ -79,6 +65,7 @@ export class PhysicsSystem extends ComponentSystem {
       for (let j = i + 1; j < colliders.length; j++) {
         const a = colliders[i];
         const b = colliders[j];
+        if (a.gameObject === b.gameObject) continue;
         
         if (a.collider.checkCollision(b.collider)) {
           const pairKey = `${a.gameObject.id}_${b.gameObject.id}`;

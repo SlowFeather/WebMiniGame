@@ -1,4 +1,5 @@
-import { Component } from '../core/Component';
+import { Renderer, RenderBounds } from './Renderer';
+import { RenderContext } from '../core/RenderContext';
 import { Vector2 } from '../core/Vector2';
 
 export interface Particle {
@@ -11,9 +12,15 @@ export interface Particle {
   alpha: number;
 }
 
-export class ParticleSystem extends Component {
+export class ParticleSystem extends Renderer {
   public maxParticles: number = 100;
-  public emissionRate: number = 10; // 每秒发射粒子数
+  private _emissionRate = 10;
+  get emissionRate(): number { return this._emissionRate; }
+  set emissionRate(value: number) {
+    if (value === this._emissionRate) return;
+    this._emissionRate = Math.max(0, value);
+    this.gameObject?.refreshComponent(this);
+  }
   public particleLifetime: number = 2; // 秒
   public startSpeed: number = 50;
   public startSize: number = 5;
@@ -33,6 +40,7 @@ export class ParticleSystem extends Component {
   }
 
   update(deltaTime: number): void {
+    const hadParticles = this.particles.length > 0;
     // 更新现有粒子
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const particle = this.particles[i];
@@ -54,7 +62,7 @@ export class ParticleSystem extends Component {
     }
     
     // 发射新粒子
-    this.emissionTimer += deltaTime;
+    if (this.emissionRate > 0) this.emissionTimer += deltaTime;
     const particlesToEmit = Math.floor(this.emissionTimer * this.emissionRate);
     if (particlesToEmit > 0) {
       this.emissionTimer -= particlesToEmit / this.emissionRate;
@@ -63,6 +71,8 @@ export class ParticleSystem extends Component {
         this.emitParticle();
       }
     }
+    if (hadParticles || this.particles.length) this.markDirty();
+    if (hadParticles && !this.particles.length && !this.emissionRate) this.gameObject.refreshComponent(this);
   }
 
   private emitParticle(): void {
@@ -116,5 +126,32 @@ export class ParticleSystem extends Component {
 
   clear(): void {
     this.particles = [];
+    this.emissionTimer = 0;
+    this.markDirty();
+    this.gameObject?.refreshComponent(this);
+  }
+
+  getWorldBounds(): RenderBounds {
+    if (!this.particles.length) return { x: 0, y: 0, width: 0, height: 0 };
+    let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const { position, size } of this.particles) {
+      x = Math.min(x, position.x - size);
+      y = Math.min(y, position.y - size);
+      right = Math.max(right, position.x + size);
+      bottom = Math.max(bottom, position.y + size);
+    }
+    return { x, y, width: right - x, height: bottom - y };
+  }
+
+  render(context: RenderContext): void {
+    context.save();
+    for (const p of this.particles) {
+      context.globalAlpha = p.alpha;
+      context.fillStyle = p.color;
+      context.beginPath();
+      context.arc(p.position.x, p.position.y, Math.max(0, p.size), 0, 2 * Math.PI);
+      context.fill();
+    }
+    context.restore();
   }
 }

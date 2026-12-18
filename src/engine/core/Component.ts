@@ -1,8 +1,12 @@
 import { GameObject } from './GameObject';
 
 export abstract class Component {
+  static readonly componentTypeName: string = 'Component';
   public gameObject!: GameObject;
-  public enabled: boolean = true;
+  private _enabled = true;
+
+  get enabled(): boolean { return this._enabled; }
+  set enabled(value: boolean) { this.setEnabled(value); }
   
   // 组件是否已经初始化
   private _initialized: boolean = false;
@@ -28,12 +32,15 @@ export abstract class Component {
   // 激活状态变化时的回调
   onEnable(): void {}
   onDisable(): void {}
+  onTransformChanged?(): void;
   
   // 设置enabled属性时触发回调
   setEnabled(value: boolean): void {
     if (this.enabled === value) return;
     
-    this.enabled = value;
+    this._enabled = value;
+    if (!this.gameObject) return;
+    this.gameObject.refreshComponent(this);
     if (value) {
       this.onEnable();
     } else {

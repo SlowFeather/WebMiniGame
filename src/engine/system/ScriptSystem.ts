@@ -2,7 +2,7 @@ import { ComponentSystem } from '../core/ComponentSystem';
 import { Script } from '../components/Script';
 
 export class ScriptSystem extends ComponentSystem<Script> {
-  private startedScripts = new Set<Script>();
+  private startedScripts = new WeakSet<Script>();
 
   getComponentTypes(): string[] {
     return ['Script'];
@@ -16,7 +16,8 @@ export class ScriptSystem extends ComponentSystem<Script> {
   update(deltaTime: number, components: Script[]): void {
     for (const script of components) {
       // 调用start方法（只调用一次）
-      if (!this.startedScripts.has(script) && script.initialized) {
+      if (!script.enabled || !script.gameObject.isActiveInHierarchy()) continue;
+      if (!this.startedScripts.has(script)) {
         try {
           script.start();
           this.startedScripts.add(script);
@@ -26,7 +27,7 @@ export class ScriptSystem extends ComponentSystem<Script> {
       }
       
       // 调用update方法
-      if (this.startedScripts.has(script)) {
+      if (this.startedScripts.has(script) && script.enabled) {
         try {
           script.update(deltaTime);
         } catch (error) {
@@ -37,17 +38,7 @@ export class ScriptSystem extends ComponentSystem<Script> {
   }
 
   onDestroy(): void {
-    // 调用所有脚本的onDestroy
-    for (const script of this.startedScripts) {
-      try {
-        if (script.onDestroy) {
-          script.onDestroy();
-        }
-      } catch (error) {
-        console.error(`Error in script destroy:`, error);
-      }
-    }
-    
-    this.startedScripts.clear();
+    // GameObject owns component destruction.
+    this.startedScripts = new WeakSet();
   }
 }

@@ -4,6 +4,7 @@ export abstract class RenderContext {
     abstract get height(): number;
     
     abstract clear(): void;
+    clearRect?(x: number, y: number, width: number, height: number): void;
     abstract save(): void;
     abstract restore(): void;
     
@@ -20,6 +21,8 @@ export abstract class RenderContext {
     abstract strokeRect(x: number, y: number, width: number, height: number): void;
     
     abstract beginPath(): void;
+    rect?(x: number, y: number, width: number, height: number): void;
+    clip?(): void;
     abstract closePath(): void;
     abstract moveTo(x: number, y: number): void;
     abstract lineTo(x: number, y: number): void;
@@ -41,6 +44,8 @@ export abstract class RenderContext {
     constructor(private context: CanvasRenderingContext2D) {
       super();
     }
+
+    get canvas(): HTMLCanvasElement { return this.context.canvas; }
     
     get width(): number {
       return this.context.canvas.width;
@@ -52,6 +57,10 @@ export abstract class RenderContext {
     
     clear(): void {
       this.context.clearRect(0, 0, this.width, this.height);
+    }
+
+    clearRect(x: number, y: number, width: number, height: number): void {
+      this.context.clearRect(x, y, width, height);
     }
     
     save(): void {
@@ -100,6 +109,14 @@ export abstract class RenderContext {
     
     beginPath(): void {
       this.context.beginPath();
+    }
+
+    rect(x: number, y: number, width: number, height: number): void {
+      this.context.rect(x, y, width, height);
+    }
+
+    clip(): void {
+      this.context.clip();
     }
     
     closePath(): void {

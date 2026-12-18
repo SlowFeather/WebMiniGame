@@ -3,9 +3,10 @@ import { Component } from '../core/Component';
 import { UIElement } from '../components/UIElement';
 
 export class UISystem extends ComponentSystem {
+  needsNextFrame(): boolean { return false; }
 
   getComponentTypes(): string[] {
-    return ['UISystem'];
+    return ['UIElement'];
   }
 
   private uiContainer: HTMLDivElement;

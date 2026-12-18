@@ -4,6 +4,7 @@ import { Engine } from '../core/Engine';
 import { Vector2 } from '../core/Vector2';
 import { Script } from '../components/Script';
 import { RenderSystem } from './RenderSystem';
+import { Canvas2DRenderContext } from '../core/RenderContext';
 
 export class InputSystem extends ComponentSystem {
   getComponentTypes(): string[] {
@@ -13,15 +14,12 @@ export class InputSystem extends ComponentSystem {
   private mousePosition: Vector2 = Vector2.zero;
   private mouseButtons: Map<number, boolean> = new Map();
   private touches: Map<number, Touch> = new Map();
-  private renderSystem: RenderSystem | null = null;
+  private get renderSystem(): RenderSystem | undefined {
+    return Engine.instance.getSystem<RenderSystem>('RenderSystem') ?? Engine.instance.getSystem<RenderSystem>('Render');
+  }
 
   onInit(): void {
     this.setupEventListeners();
-    
-    // 获取渲染系统引用 - 修复类型错误
-    setTimeout(() => {
-      this.renderSystem = Engine.instance.getSystem<RenderSystem>('RenderSystem') || null;
-    }, 0);
   }
 
   private setupEventListeners(): void {
@@ -40,10 +38,16 @@ export class InputSystem extends ComponentSystem {
     window.addEventListener('touchend', this.handleTouchEnd, { passive: false });
     
     // 阻止右键菜单
-    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', this.handleContextMenu);
   }
 
+  private handleContextMenu = (event: MouseEvent): void => {
+    const ctx = this.renderSystem?.getRenderContext();
+    if (ctx instanceof Canvas2DRenderContext && event.target === ctx.canvas) event.preventDefault();
+  };
+
   onDestroy(): void {
+    window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('mousedown', this.handleMouseDown);
@@ -80,6 +84,7 @@ export class InputSystem extends ComponentSystem {
   };
 
   private handleMouseUp = (e: MouseEvent): void => {
+    this.mousePosition.set(e.clientX, e.clientY);
     this.mouseButtons.set(e.button, false);
     
     Engine.instance.eventSystem.emit('input:mouseup', { 
@@ -103,7 +108,7 @@ export class InputSystem extends ComponentSystem {
   };
 
   private handleTouchStart = (e: TouchEvent): void => {
-    e.preventDefault();
+    this.preventCanvasScroll(e);
     
     for (let i = 0; i < e.changedTouches.length; i++) {
       const touch = e.changedTouches[i];
@@ -119,7 +124,7 @@ export class InputSystem extends ComponentSystem {
   };
 
   private handleTouchMove = (e: TouchEvent): void => {
-    e.preventDefault();
+    this.preventCanvasScroll(e);
     
     for (let i = 0; i < e.changedTouches.length; i++) {
       const touch = e.changedTouches[i];
@@ -133,7 +138,7 @@ export class InputSystem extends ComponentSystem {
   };
 
   private handleTouchEnd = (e: TouchEvent): void => {
-    e.preventDefault();
+    this.preventCanvasScroll(e);
     
     for (let i = 0; i < e.changedTouches.length; i++) {
       const touch = e.changedTouches[i];
@@ -148,62 +153,44 @@ export class InputSystem extends ComponentSystem {
     this.checkTouchInteraction('end');
   };
 
+  private preventCanvasScroll(e: TouchEvent): void {
+    const ctx = this.renderSystem?.getRenderContext();
+    if (e.cancelable && ctx instanceof Canvas2DRenderContext && e.target === ctx.canvas) e.preventDefault();
+  }
+
   private getWorldMousePosition(): Vector2 {
-    if (!this.renderSystem) return this.mousePosition;
-    
-    const worldPos = this.renderSystem.screenToWorld(
-      this.mousePosition.x,
-      this.mousePosition.y
-    );
+    const renderer = this.renderSystem;
+    if (!renderer) return this.mousePosition;
+    let { x, y } = this.mousePosition;
+    const ctx = renderer.getRenderContext();
+    if (ctx instanceof Canvas2DRenderContext) {
+      const rect = ctx.canvas.getBoundingClientRect();
+      if (rect.width && rect.height) {
+        x = (x - rect.left) * ctx.width / rect.width;
+        y = (y - rect.top) * ctx.height / rect.height;
+      }
+    }
+    const worldPos = renderer.screenToWorld(x, y);
     
     return new Vector2(worldPos.x, worldPos.y);
   }
 
   private checkMouseInteraction(type: 'down' | 'up'): void {
     const worldPos = this.getWorldMousePosition();
-    const gameObjects = Engine.instance.getAllGameObjects();
-    
-    for (const go of gameObjects) {
-      // 修复：获取所有组件然后过滤 Script 类型
-      const allComponents = go.getAllComponents();
-      const scripts = allComponents.filter((component): component is Script => 
-        component instanceof Script
-      );
-      
-      // 简单的点击检测（基于位置）
-      const transform = go.transform;
-      const distance = Vector2.distance(transform.position, worldPos);
-      
-      if (distance < 50) { // 简单的半径检测
-        for (const script of scripts) {
-          if (type === 'down' && script.onMouseDown) {
-            script.onMouseDown();
-          } else if (type === 'up' && script.onMouseUp) {
-            script.onMouseUp();
-          }
-        }
-      }
+    const scripts = Engine.instance.getActiveComponentsByType('Script') as Script[];
+    for (const script of scripts) {
+      if (Vector2.distance(script.gameObject.transform.worldPosition, worldPos) >= 50) continue;
+      if (type === 'down') script.onMouseDown?.();
+      else script.onMouseUp?.();
     }
   }
 
   private checkTouchInteraction(type: 'start' | 'end'): void {
     const touches = Array.from(this.touches.values());
-    const gameObjects = Engine.instance.getAllGameObjects();
-    
-    for (const go of gameObjects) {
-      // 修复：获取所有组件然后过滤 Script 类型
-      const allComponents = go.getAllComponents();
-      const scripts = allComponents.filter((component): component is Script => 
-        component instanceof Script
-      );
-      
-      for (const script of scripts) {
-        if (type === 'start' && script.onTouchStart) {
-          script.onTouchStart(touches);
-        } else if (type === 'end' && script.onTouchEnd) {
-          script.onTouchEnd(touches);
-        }
-      }
+    const scripts = Engine.instance.getActiveComponentsByType('Script') as Script[];
+    for (const script of scripts) {
+      if (type === 'start') script.onTouchStart?.(touches);
+      else script.onTouchEnd?.(touches);
     }
   }
 

@@ -1,15 +1,76 @@
 // engine/components/Transform.ts
 import { Component } from '../core/Component';
 import { Vector2 } from '../core/Vector2';
+import { RenderContext } from '../core/RenderContext';
 
 export class Transform extends Component {
-  public position: Vector2 = new Vector2(0, 0);
-  public rotation: number = 0; // 角度
-  public scale: Vector2 = new Vector2(1, 1);
-  
-  // 物理属性
-  public velocity: Vector2 = new Vector2(0, 0);
-  public angularVelocity: number = 0; // 角速度（度/秒）
+  private _position = Vector2.zero;
+  private _scale = Vector2.one;
+  private _rotation = 0;
+  private _velocity = Vector2.zero;
+  private _angularVelocity = 0;
+  private moving = false;
+
+  private changed = () => this.gameObject?.notifyTransformChanged();
+  private motionChanged = () => {
+    const moving = this._velocity.sqrMagnitude > 0 || this._angularVelocity !== 0;
+    if (this.moving === moving) return;
+    this.moving = moving;
+    this.gameObject?.refreshComponent(this);
+  };
+  private releasePosition = this._position.onChange(this.changed);
+  private releaseScale = this._scale.onChange(this.changed);
+  private releaseVelocity = this._velocity.onChange(this.motionChanged);
+
+  get isMoving(): boolean { return this.moving; }
+  get position(): Vector2 { return this._position; }
+  set position(value: Vector2) {
+    if (value === this._position) return;
+    const changed = !value.equals(this._position);
+    this.releasePosition();
+    this._position = value;
+    this.releasePosition = value.onChange(this.changed);
+    if (changed) this.changed();
+  }
+
+  get scale(): Vector2 { return this._scale; }
+  set scale(value: Vector2) {
+    if (value === this._scale) return;
+    const changed = !value.equals(this._scale);
+    this.releaseScale();
+    this._scale = value;
+    this.releaseScale = value.onChange(this.changed);
+    if (changed) this.changed();
+  }
+
+  get rotation(): number { return this._rotation; }
+  set rotation(value: number) {
+    if (value === this._rotation) return;
+    this._rotation = value;
+    this.changed();
+  }
+
+  get velocity(): Vector2 { return this._velocity; }
+  set velocity(value: Vector2) {
+    if (value === this._velocity) return;
+    this.releaseVelocity();
+    this._velocity = value;
+    this.releaseVelocity = value.onChange(this.motionChanged);
+    this.motionChanged();
+  }
+
+  get angularVelocity(): number { return this._angularVelocity; }
+  set angularVelocity(value: number) {
+    this._angularVelocity = value;
+    this.motionChanged();
+  }
+
+  onDestroy(): void {
+    this.releasePosition();
+    this.releaseScale();
+    this.releaseVelocity();
+    super.onDestroy();
+  }
   
   // 阻尼系数（0-1，0表示无阻尼，1表示完全停止）
   public linearDamping: number = 0.1;
@@ -26,20 +87,61 @@ export class Transform extends Component {
       return this.position.clone();
     }
     
-    const parentTransform = this.gameObject.parent.transform;
-    return parentTransform.worldPosition.add(this.position);
+    return this.gameObject.parent.transform.localToWorld(this.position);
   }
 
-  // 本地到世界坐标转换
+  get worldRotation(): number {
+    return this.gameObject.parent
+      ? this.gameObject.parent.transform.worldRotation + this.rotation
+      : this.rotation;
+  }
+
+  get worldScale(): Vector2 {
+    if (!this.gameObject.parent) {
+      return this.scale.clone();
+    }
+
+    const parentScale = this.gameObject.parent.transform.worldScale;
+    return new Vector2(
+      parentScale.x * this.scale.x,
+      parentScale.y * this.scale.y
+    );
+  }
+
+  // Apply each local transform in order: a non-uniformly scaled parent can shear a rotated child.
+  applyTo(context: RenderContext): void {
+    this.gameObject.parent?.transform.applyTo(context);
+    context.translate(this.position.x, this.position.y);
+    context.rotate(this.rotation * Math.PI / 180);
+    context.scale(this.scale.x, this.scale.y);
+  }
+
   localToWorld(localPoint: Vector2): Vector2 {
-    // 简化版本，不考虑旋转和缩放
-    return this.worldPosition.add(localPoint);
+    const scale = this.scale;
+    const rotation = this.rotation * Math.PI / 180;
+    const scaledX = localPoint.x * scale.x;
+    const scaledY = localPoint.y * scale.y;
+    const point = new Vector2(
+      this.position.x + scaledX * Math.cos(rotation) - scaledY * Math.sin(rotation),
+      this.position.y + scaledX * Math.sin(rotation) + scaledY * Math.cos(rotation)
+    );
+    return this.gameObject.parent?.transform.localToWorld(point) ?? point;
   }
 
   // 世界到本地坐标转换
   worldToLocal(worldPoint: Vector2): Vector2 {
-    // 简化版本，不考虑旋转和缩放
-    return worldPoint.subtract(this.worldPosition);
+    const point = this.gameObject.parent?.transform.worldToLocal(worldPoint) ?? worldPoint;
+    const delta = point.subtract(this.position);
+    const rotation = -this.rotation * Math.PI / 180;
+    const rotated = new Vector2(
+      delta.x * Math.cos(rotation) - delta.y * Math.sin(rotation),
+      delta.x * Math.sin(rotation) + delta.y * Math.cos(rotation)
+    );
+    const scale = this.scale;
+    return new Vector2(
+      scale.x !== 0 ? rotated.x / scale.x : 0,
+      scale.y !== 0 ? rotated.y / scale.y : 0
+    );
   }
 
   // 朝向某个位置
@@ -50,8 +152,7 @@ export class Transform extends Component {
   // 便捷方法
   // 移动
   translate(x: number, y: number): void {
-    this.position.x += x;
-    this.position.y += y;
+    this.position.set(this.position.x + x, this.position.y + y);
   }
   // 旋转
   rotate(degrees: number): void {

@@ -36,6 +36,9 @@ export class GameObject {
 
   set parent(value: GameObject | null) {
     if (this._parent === value) return;
+    for (let ancestor = value; ancestor; ancestor = ancestor.parent) {
+      if (ancestor === this) throw new Error('Circular GameObject hierarchy');
+    }
     
     // 从旧父对象移除
     if (this._parent) {
@@ -51,6 +54,9 @@ export class GameObject {
     if (value) {
       value._children.push(this);
     }
+
+    this.refreshComponentActivity();
+    this.notifyTransformChanged();
   }
 
   get children(): readonly GameObject[] {
@@ -228,17 +234,27 @@ export class GameObject {
     if (this._isActive === active) return;
     
     this._isActive = active;
-    
-    // 通知所有组件状态变化
+    this.refreshComponentActivity();
+  }
+
+  private refreshComponentActivity(): void {
     for (const component of this.components) {
-      component.setEnabled(component.enabled); // 触发状态检查
       Engine.instance.onComponentStateChanged(component);
     }
-    
-    // 递归设置子对象状态（可选，根据需求决定）
-    // for (const child of this._children) {
-    //   child.setActive(active);
-    // }
+
+    for (const child of this._children) {
+      child.refreshComponentActivity();
+    }
+  }
+
+  refreshComponent(component: Component): void {
+    Engine.instance.onComponentStateChanged(component);
+  }
+
+  notifyTransformChanged(): void {
+    for (const component of this.components) component.onTransformChanged?.();
+    for (const child of this._children) child.notifyTransformChanged();
+    Engine.instance.requestFrame();
   }
 
   // 检查是否在层级中激活（考虑父对象状态）
@@ -273,7 +289,7 @@ export class GameObject {
   clone(newName?: string): GameObject {
     const cloned = new GameObject(newName || `${this.name} (Clone)`);
     cloned.tag = this.tag;
-    cloned._isActive = this._isActive;
+    cloned.setActive(this._isActive);
     
     // 复制Transform
     cloned.transform.position = this.transform.position.clone();
@@ -326,7 +342,7 @@ export class GameObject {
   static deserialize(data: any): GameObject {
     const gameObject = new GameObject(data.name);
     gameObject.tag = data.tag || '';
-    gameObject._isActive = data.isActive ?? true;
+    gameObject.setActive(data.isActive ?? true);
     
     // 设置Transform
     if (data.transform) {

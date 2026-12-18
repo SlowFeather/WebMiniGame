@@ -1,17 +1,34 @@
 export class Vector2 {
-    constructor(public x: number = 0, public y: number = 0) {}
+    private listeners?: Set<() => void>;
+
+    constructor(private _x = 0, private _y = 0) {}
+
+    get x(): number { return this._x; }
+    set x(value: number) { this.set(value, this._y); }
+    get y(): number { return this._y; }
+    set y(value: number) { this.set(this._x, value); }
+
+    toJSON(): { x: number; y: number } {
+      return { x: this.x, y: this.y };
+    }
+
+    onChange(listener: () => void): () => void {
+      if (!this.listeners) this.listeners = new Set();
+      this.listeners.add(listener);
+      return () => this.listeners?.delete(listener);
+    }
 
     set(x: number, y: number): this {
-      this.x = x;
-      this.y = y;
+      if (this._x === x && this._y === y) return this;
+      this._x = x;
+      this._y = y;
+      this.listeners?.forEach(listener => listener());
       return this;
     }
     
     // 可选：也可以添加从另一个 Vector2 设置值的重载
     setFrom(other: Vector2): this {
-      this.x = other.x;
-      this.y = other.y;
-      return this;
+      return this.set(other.x, other.y);
     }
   
     static get zero(): Vector2 {

@@ -8,29 +8,79 @@ export enum ShapeType {
 }
 
 export class ShapeRenderer extends Renderer {
-  public shapeType: ShapeType = ShapeType.Rectangle;
-  public fillColor: string = '#ffffff';
-  public strokeColor: string = '#000000';
-  public strokeWidth: number = 0;
-  public width: number = 50;
-  public height: number = 50;
-  public radius: number = 25;
+  private _shapeType = ShapeType.Rectangle;
+  private _fillColor = '#ffffff';
+  private _strokeColor = '#000000';
+  private _strokeWidth = 0;
+  private _width = 50;
+  private _height = 50;
+  private _radius = 25;
+
+  get shapeType(): ShapeType { return this._shapeType; }
+  set shapeType(value: ShapeType) {
+    if (this._shapeType === value) return;
+    this._shapeType = value;
+    this.markDirty();
+  }
+  get fillColor(): string { return this._fillColor; }
+  set fillColor(value: string) {
+    if (this._fillColor === value) return;
+    this._fillColor = value;
+    this.markDirty();
+  }
+  get strokeColor(): string { return this._strokeColor; }
+  set strokeColor(value: string) {
+    if (this._strokeColor === value) return;
+    this._strokeColor = value;
+    this.markDirty();
+  }
+  get strokeWidth(): number { return this._strokeWidth; }
+  set strokeWidth(value: number) {
+    if (this._strokeWidth === value) return;
+    this._strokeWidth = value;
+    this.markDirty();
+  }
+  get width(): number { return this._width; }
+  set width(value: number) {
+    if (this._width === value) return;
+    this._width = value;
+    this.markDirty();
+  }
+  get height(): number { return this._height; }
+  set height(value: number) {
+    if (this._height === value) return;
+    this._height = value;
+    this.markDirty();
+  }
+  get radius(): number { return this._radius; }
+  set radius(value: number) {
+    if (this._radius === value) return;
+    this._radius = value;
+    this.markDirty();
+  }
 
   getTypeName(): string {
     return 'ShapeRenderer';
   }
 
+  getLocalBounds() {
+    // Include the stroke before scaling, plus the default Canvas miter limit at triangle tips.
+    const pad = Math.max(0, this.strokeWidth) * (this.shapeType === ShapeType.Triangle ? 5 : 0.5);
+    const circle = this.shapeType === ShapeType.Circle;
+    const w = (circle ? this.radius : Math.abs(this.width) / 2) + pad;
+    const h = (circle ? this.radius : Math.abs(this.height) / 2) + pad;
+    return { x: -w, y: -h, width: w * 2, height: h * 2 };
+  }
+
   render(context: RenderContext): void {
-    if (!this.visible) return;
+    if (!this.visible || (this.shapeType === ShapeType.Circle && this.radius <= 0)) return;
 
     const transform = this.transform;
     
     context.save();
     
     // 应用变换
-    context.translate(transform.position.x, transform.position.y);
-    context.rotate(transform.rotation * Math.PI / 180);
-    context.scale(transform.scale.x, transform.scale.y);
+    transform.applyTo(context);
     
     // 设置样式
     context.fillStyle = this.fillColor;

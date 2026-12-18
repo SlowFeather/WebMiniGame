@@ -26,6 +26,9 @@ export { EventSystem } from './core/EventSystem';
 export { ResourceManager } from './core/ResourceManager';
 export { Time } from './core/Time';
 export { Vector2 } from './core/Vector2';
+export { RenderContext, Canvas2DRenderContext } from './core/RenderContext';
+export type { RenderBounds } from './components/Renderer';
+export type { RenderStats } from './system/RenderSystem';
 
 // 组件导出
 export { Transform } from './components/Transform';
@@ -73,10 +76,10 @@ export function createGame(config: {
   if (!canvas) {
     canvas = document.createElement('canvas');
     canvas.id = config.canvasId;
-    canvas.width = config.width || 800;
-    canvas.height = config.height || 600;
     document.body.appendChild(canvas);
   }
+  if (config.width || !canvas.hasAttribute('width')) canvas.width = config.width ?? 800;
+  if (config.height || !canvas.hasAttribute('height')) canvas.height = config.height ?? 600;
   
   // 注册默认系统
   engine.registerSystem('Transform', new TransformSystem());
@@ -233,5 +236,4 @@ if (typeof window !== 'undefined') {
     createShape
   };
   
-  console.log('🎮 Game Engine loaded! Access via window.GameEngine');
 }

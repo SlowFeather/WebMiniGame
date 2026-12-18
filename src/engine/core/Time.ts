@@ -80,6 +80,10 @@ export class Time {
     this._totalTime = 0;                  // 重置总运行时间
   }
 
+  resume(): void {
+    this._lastTime = performance.now();
+  }
+
   /**
    * 更新时间系统
    * 应该在每一帧调用，用于计算帧间隔时间和总运行时间
@@ -87,8 +91,8 @@ export class Time {
    */
   update(): void {
     const now = performance.now();                    // 获取当前时间戳
-    this._deltaTime = (now - this._lastTime) / 1000; // 计算帧间隔时间并转换为秒
-    this._totalTime = (now - this._startTime) / 1000; // 计算总运行时间并转换为秒
+    this._deltaTime = Math.min(0.1, (now - this._lastTime) / 1000);
+    this._totalTime += this._deltaTime;
     this._lastTime = now;                             // 更新上一帧时间戳
   }
 }

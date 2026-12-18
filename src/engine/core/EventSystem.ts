@@ -61,6 +61,13 @@ interface EventStats {
  */
 export class EventSystem {
   private static _instance: EventSystem;
+  onFrameRequested?: () => void;
+
+  needsFrame(): boolean {
+    if (this.events.get('engine:update')?.some(listener => listener.enabled)) return true;
+    for (const queue of this.deferredEvents.values()) if (queue.length) return true;
+    return false;
+  }
   
   // 事件存储：事件名 -> 监听器数组
   private events = new Map<string, EventListener[]>();
@@ -68,6 +75,7 @@ export class EventSystem {
   // 延迟执行队列：按执行时机分组
   private deferredEvents = new Map<EventTiming, Array<{
     event: string;
+    listener: EventListener;
     args: any[];
     timestamp: number;
   }>>();
@@ -134,6 +142,7 @@ export class EventSystem {
 
     const listeners = this.events.get(event)!;
     listeners.push(listener);
+    if (event === 'engine:update') this.onFrameRequested?.();
     
     // 按优先级排序（优先级数值越小越靠前）
     listeners.sort((a, b) => a.priority - b.priority);
@@ -220,8 +229,10 @@ export class EventSystem {
         // 添加到延迟执行队列
         const deferredQueue = this.deferredEvents.get(effectiveTiming);
         if (deferredQueue) {
+          this.onFrameRequested?.();
           deferredQueue.push({
             event,
+            listener,
             args: actualArgs,
             timestamp: performance.now()
           });
@@ -254,20 +265,9 @@ export class EventSystem {
     // 处理队列中的事件，但限制处理时间
     while (queue.length > 0 && (performance.now() - startTime) < this.maxEventProcessingTime) {
       const deferredEvent = queue.shift()!;
-      const listeners = this.events.get(deferredEvent.event);
-      
-      if (listeners) {
-        const relevantListeners = listeners.filter(l => 
-          l.enabled && (l.timing === timing || timing === EventTiming.IMMEDIATE)
-        );
-
-        for (const listener of relevantListeners) {
-          this.executeListener(deferredEvent.event, listener, deferredEvent.args);
-          
-          if (listener.once) {
-            this.off(deferredEvent.event, listener.id);
-          }
-        }
+      const { event, listener, args } = deferredEvent;
+      if (listener.enabled && (listener.once || this.events.get(event)?.includes(listener))) {
+        this.executeListener(event, listener, args);
       }
       
       processedEvents++;
@@ -357,6 +357,7 @@ export class EventSystem {
    * 暂停/恢复指定事件
    */
   setEventEnabled(event: string, enabled: boolean): void {
+    if (enabled && event === 'engine:update') this.onFrameRequested?.();
     const listeners = this.events.get(event);
     if (listeners) {
       listeners.forEach(listener => {

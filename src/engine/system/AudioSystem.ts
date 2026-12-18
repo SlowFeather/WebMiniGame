@@ -5,27 +5,28 @@ import { Engine } from '../core/Engine';
 import { Vector2 } from '../core/Vector2';
 
 export class AudioSystem extends ComponentSystem {
+  needsNextFrame(): boolean { return false; }
   getComponentTypes(): string[] {
-    return ['AudioSystem'];
+    return ['AudioSource'];
   }
-  private audioContext: AudioContext | null = null;
+  private unsubscribe: Array<() => void> = [];
   private masterVolume: number = 1.0;
   private listenerPosition: Vector2 = Vector2.zero;
 
   onInit(): void {
-    // 创建音频上下文
-    if (typeof window !== 'undefined' && window.AudioContext) {
-      this.audioContext = new AudioContext();
-    }
-    
-    // 监听音量事件
-    Engine.instance.eventSystem.on('audio:setMasterVolume', (volume: number) => {
-      this.masterVolume = volume;
-    });
-    
-    Engine.instance.eventSystem.on('audio:setListenerPosition', (position: Vector2) => {
-      this.listenerPosition = position;
-    });
+    const engine = Engine.instance;
+    this.unsubscribe.push(
+      engine.eventSystem.on('audio:setMasterVolume', (volume: number) => this.setMasterVolume(volume)),
+      engine.eventSystem.on('audio:setListenerPosition', (position: Vector2) => {
+        this.listenerPosition = position;
+        engine.requestFrame();
+      })
+    );
+  }
+
+  onDestroy(): void {
+    for (const fn of this.unsubscribe) fn();
+    this.unsubscribe.length = 0;
   }
 
   update(deltaTime: number, components: Component[]): void {
@@ -33,7 +34,7 @@ export class AudioSystem extends ComponentSystem {
     
     for (const source of audioSources) {
       // 3D音频处理
-      if (source.spatial && this.audioContext) {
+      if (source.spatial) {
         const transform = source.gameObject.transform;
         const distance = Vector2.distance(transform.position, this.listenerPosition);
         
@@ -53,6 +54,7 @@ export class AudioSystem extends ComponentSystem {
 
   setMasterVolume(volume: number): void {
     this.masterVolume = Math.max(0, Math.min(1, volume));
+    Engine.instance.requestFrame();
     Engine.instance.eventSystem.emit('audio:masterVolumeChanged', this.masterVolume);
   }
 

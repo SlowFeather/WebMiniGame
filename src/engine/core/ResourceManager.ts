@@ -3,11 +3,22 @@ export interface Resource {
     type: string;
     data: any;
   }
-  
+
   export class ResourceManager {
     private static _instance: ResourceManager;
     private resources = new Map<string, Resource>();
     private loadingPromises = new Map<string, Promise<Resource>>();
+    private listeners = new Map<string, Set<() => void>>();
+
+    onChange(id: string, listener: () => void): () => void {
+      const listeners = this.listeners.get(id) ?? new Set<() => void>();
+      this.listeners.set(id, listeners);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) this.listeners.delete(id);
+      };
+    }
   
     private constructor() {}
   
@@ -33,7 +44,10 @@ export interface Resource {
         const img = new Image();
         img.onload = () => {
           const resource: Resource = { id, type: 'image', data: img };
-          this.resources.set(id, resource);
+          if (this.loadingPromises.get(id) === promise) {
+            this.resources.set(id, resource);
+            this.listeners.get(id)?.forEach(listener => listener());
+          }
           resolve(resource);
         };
         img.onerror = reject;
@@ -41,10 +55,11 @@ export interface Resource {
       });
   
       this.loadingPromises.set(id, promise);
-      const resource = await promise;
-      this.loadingPromises.delete(id);
-      
-      return resource.data as HTMLImageElement;
+      try {
+        return (await promise).data as HTMLImageElement;
+      } finally {
+        if (this.loadingPromises.get(id) === promise) this.loadingPromises.delete(id);
+      }
     }
   
     // 加载音频资源
@@ -85,13 +100,13 @@ export interface Resource {
   
     // 删除资源
     remove(id: string): void {
-      this.resources.delete(id);
+      this.loadingPromises.delete(id);
+      if (this.resources.delete(id)) this.listeners.get(id)?.forEach(listener => listener());
     }
   
     // 清理所有资源
     clear(): void {
-      this.resources.clear();
+      for (const id of this.resources.keys()) this.remove(id);
       this.loadingPromises.clear();
     }
   }
-  
