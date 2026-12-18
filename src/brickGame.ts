@@ -523,7 +523,7 @@ class BrickGameManager {
     const controlsText = controlsObject.addComponent(Text);
     controlsText.width = panelWidth;
     controlsText.height = 120; // Increased height for better line spacing with empty lines
-    controlsText.pivot = { x: 0, y: 0.5 }; // Left align pivot
+    controlsText.pivot = { x: 0, y: 0 };
     controlsText.content = `CONTROLS:
 
 ← → Move Paddle
@@ -538,11 +538,11 @@ R Restart Game`;
     
     // Create rules text
     const rulesObject = new GameObject('RulesText');
-    rulesObject.transform.position = new Vector2(leftEdge, -window.innerHeight/2 + margin + 170);
+    rulesObject.transform.position = new Vector2(leftEdge, -window.innerHeight/2 + margin + 190);
     const rulesText = rulesObject.addComponent(Text);
     rulesText.width = panelWidth;
     rulesText.height = 160; // Increased height for better line spacing with empty lines
-    rulesText.pivot = { x: 0, y: 0.5 }; // Left align pivot
+    rulesText.pivot = { x: 0, y: 0 };
     rulesText.content = `RULES:
 
 • Destroy all bricks
@@ -558,7 +558,7 @@ R Restart Game`;
     rulesText.align = 'left';
     
     // Create stats section
-    const statsY = Math.max(-window.innerHeight/2 + margin + 340, window.innerHeight/2 - 120);
+    const statsY = Math.max(-window.innerHeight/2 + margin + 380, window.innerHeight/2 - 120);
     
     // Create time text
     const timeObject = new GameObject('TimeText');
