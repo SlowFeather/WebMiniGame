@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createGame3D, type RenderSystem3D } from '../engine/3d';
+import { createGame3D, type Backend, type RenderSystem3D } from '../engine/3d';
 import { type Journey } from './journey';
 import { random, TAU } from './levels';
 import { dot, fill, linear, ring, spark } from './art';
@@ -111,8 +111,8 @@ class Pieces {
   }
 }
 
-export async function makeWorld(canvas: HTMLCanvasElement, webgl: boolean, fail: (e: Error) => void) {
-  const { view } = await createGame3D({ canvas, backend: webgl ? 'webgl2' : 'auto', quality: 'auto', onError: fail });
+export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fail: (e: Error) => void) {
+  const { view } = await createGame3D({ canvas, backend, quality: 'auto', onError: fail });
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const towerAsset = await loader.loadAsync(clocktowerUrl);
   const tower = towerAsset.scene;

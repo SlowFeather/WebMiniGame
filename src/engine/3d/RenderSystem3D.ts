@@ -4,9 +4,11 @@ import { Engine } from '../core/Engine';
 import { Node3D } from './Node3D';
 import { Quality, Resolution } from './Resolution';
 
+export type Backend = 'auto' | 'webgl2' | 'webgpu';
+
 export interface ViewOptions {
   canvas: HTMLCanvasElement;
-  backend?: 'auto' | 'webgl2';
+  backend?: Backend;
   quality?: Quality;
   antialias?: boolean;
   camera?: PerspectiveCamera;
@@ -18,6 +20,7 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
   readonly scene = new Scene();
   readonly camera: PerspectiveCamera;
   readonly backend: 'webgpu' | 'webgl2';
+  readonly requestedBackend: Backend;
   private resolution: Resolution;
   private observer?: ResizeObserver;
   private dirty = true;
@@ -37,7 +40,8 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
     const renderer = new WebGPURenderer({
       canvas: options.canvas, alpha: false,
       antialias: options.antialias ?? options.quality !== 'eco',
-      forceWebGL: options.backend === 'webgl2' || !('gpu' in navigator)
+      forceWebGL: options.backend === 'webgl2' ||
+        (options.backend !== 'webgpu' && (typeof navigator === 'undefined' || !('gpu' in navigator)))
     });
     // Three also retries with WebGL 2 if requesting the adapter/device fails.
     await renderer.init();
@@ -47,6 +51,7 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
   constructor(readonly renderer: WebGPURenderer, private options: ViewOptions) {
     super();
     this.backend = renderer.coordinateSystem === WebGPUCoordinateSystem ? 'webgpu' : 'webgl2';
+    this.requestedBackend = options.backend ?? 'auto';
     this.resolution = new Resolution(options.quality ?? 'auto');
     this.camera = options.camera ?? new PerspectiveCamera(45, 1, 0.1, 500);
     if (!options.camera) this.camera.position.z = 5;
@@ -185,6 +190,8 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
     const webgpuDetected = typeof navigator !== 'undefined' && 'gpu' in navigator;
     return {
       backend: this.backend,
+      requestedBackend: this.requestedBackend,
+      fallback: this.requestedBackend === 'webgpu' && this.backend !== 'webgpu',
       webgpu: { detected: webgpuDetected, active: this.backend === 'webgpu' },
       webgl2: { fallback: true, active: this.backend === 'webgl2' },
       quality: this.resolution.quality,

@@ -18,6 +18,7 @@ npm run build
 | --- | --- | --- |
 | `/editor.html` | `src/editor.ts` | 3D 编辑器、AI 命令台、刚体模拟、动画和场景分块，附绯樱庭院示例 |
 | `/coast.html` | `src/coast.ts` | 3D 潮汐灯塔，切换 NPR 日景、PBR 黄昏，拖动旋转、滚轮或双指缩放、自动环绕 |
+| `/coast.html?backend=webgpu` | 同上 | 请求 WebGPU；不可用时由 Three.js 回退到 WebGL 2，并在能力接口中标记 `fallback` |
 | `/coast.html?backend=webgl2` | 同上 | 强制 WebGL 2，方便比较兼容性 |
 | `/index.html` | `src/index.ts` | 2D 星环轨道，局部重绘与全量重绘对照 |
 | `/brickGame.html` | `src/brickGame.ts` | 2D 打砖块 |
@@ -55,7 +56,7 @@ async function main() {
 main().catch(console.error);
 ```
 
-- `createGame3D` 异步初始化 `WebGPURenderer`，注册 `Script` 和 `Render3D` 系统。默认优先 WebGPU，无法获取适配器或设备时尝试 WebGL 2。实际结果见 `view.backend`。初始化失败时捕获 Promise 拒绝，运行中设备丢失可通过 `onError` 显示重试入口。示例允许返回 2D。
+- `createGame3D` 异步初始化 `WebGPURenderer`，注册 `Script` 和 `Render3D` 系统。`backend: 'auto' | 'webgpu' | 'webgl2'` 可请求后端；默认优先 WebGPU，无法获取适配器或设备时尝试 WebGL 2。实际结果见 `view.backend`，请求与回退状态见 `view.capabilities()`。初始化失败时捕获 Promise 拒绝，运行中设备丢失可通过 `onError` 显示重试入口。示例允许返回 2D。
 - `Node3D.group` 是 Three.js 的局部坐标组。每个对象建议挂一个 `Node3D`，通过 `GameObject.parent` 继承变换，`setActive(false)` 隐藏整个子树。3D 旋转用弧度，与 2D `Transform` 分开。`setPosition`、`setRotation`、`setScale` 和 `add` 自动请求绘制；直接改 Three.js 对象、灯光、材质或相机后应调用 `node.markDirty()` 或 `view.invalidate()`。修改投影参数还需 `view.camera.updateProjectionMatrix()`。
 - `createSurface(view, 'npr', ...)` 使用共享分段明暗纹理，`'pbr'` 使用金属度、粗糙度和可选法线贴图。灯塔示例还使用了环境光照、色调映射、静态阴影缓存与实例化。3D 依赖视锥剔除，画面改变时重绘可见场景，不复用 2D 的像素矩形裁剪，以免深度、阴影和反射出错。
 - `view.own(resource)` 登记几何体、贴图、材质、控件等共享资源，`engine.clear()` 时各释放一次。`createSurface` 自动登记材质，外部传入的贴图由调用方管理。销毁单个 `Node3D` 只移除节点，避免误释放共享数据。

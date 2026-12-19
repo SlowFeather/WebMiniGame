@@ -51,7 +51,7 @@ async function boot(canvas: HTMLCanvasElement, scene: SceneFile) {
 
 | 操作 | 字段及语义 |
 | --- | --- |
-| `capabilities` | 版本、单位、命令、可批量编辑的 `edits`、完整 JSON Schema、预制件、视口是否连接；`renderer` 返回实际后端与 WebGPU/WebGL2 状态，`features` 返回物理、骨骼动画、LOD、分块、NPR/PBR 和休眠渲染能力，`limits` 返回对象、分块和批处理上限 |
+| `capabilities` | 版本、单位、命令、可批量编辑的 `edits`、完整 JSON Schema、预制件、视口是否连接；`renderer` 返回请求后端（`auto/webgpu/webgl2`）、实际后端、是否回退及 WebGPU/WebGL2 状态，`features` 返回物理、骨骼动画、LOD、分块、NPR/PBR 和休眠渲染能力，`limits` 返回对象、分块和批处理上限 |
 | `scene.export` / `scene.validate` / `scene.import` | 导出编辑文档；校验和导入传 `scene`。校验检查结构和引用，导入时加载模型。导出不保存模拟进度 |
 | `scene.rename` / `scene.settings` | `name`；`settings` 含 `background`、`gravity`、`fps` 和 `quality: auto/eco/high` |
 | `object.list` / `object.inspect` | 获取已挂载 ID；按 `id` 查询 `spec`、实时局部变换、LOD、物理状态、动画片段和骨骼 |

@@ -4,7 +4,7 @@ import {
   Magnet, MousePointer2, Move, Orbit, Package, Pause, Play, Plus, Redo2, Rotate3d, Save, Scaling,
   Search, SlidersHorizontal, Square, SquareTerminal, StepForward, Trash2, Undo2, Upload, X, type IconNode
 } from 'lucide';
-import { createGame3D } from './engine/3d';
+import { createGame3D, type Backend } from './engine/3d';
 import { Command, SceneChunk, SceneFile, SceneObject, SceneRuntime } from './engine/3d/scene';
 import { gardenScene, prefabs } from './example/garden';
 import { drawInspector } from './editor/inspector';
@@ -22,6 +22,8 @@ const json = el<HTMLTextAreaElement>('json');
 const examples = el<HTMLSelectElement>('examples');
 const search = el<HTMLInputElement>('search');
 const menu = el('menu');
+const queryBackend = new URLSearchParams(location.search).get('backend');
+const requestedBackend: Backend = queryBackend === 'webgpu' || queryBackend === 'webgl2' ? queryBackend : 'auto';
 const key = 'WebMiniGame.scene.v1';
 const stringify = (data: unknown) => JSON.stringify(data, null, 2);
 const iconFor = (kind: SceneObject['kind']) => ({
@@ -76,7 +78,7 @@ function fail(error: unknown) {
 
 async function start() {
   const { engine, view } = await createGame3D({
-    canvas, backend: new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'auto',
+    canvas, backend: requestedBackend,
     antialias: !matchMedia('(pointer: coarse)').matches, onError: fail
   });
   const runtime = await SceneRuntime.create(view, gardenScene, prefabs);

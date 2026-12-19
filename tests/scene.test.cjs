@@ -163,6 +163,8 @@ test('JSON commands enforce referential integrity, transactional asset staging a
   assert.ok(capabilities.commands.includes('simulation.step'));
   assert.ok(JSON.stringify(capabilities.schema).includes('animation.pose'));
   assert.equal(capabilities.renderer.backend, 'webgl2');
+  assert.equal(capabilities.renderer.requestedBackend, 'auto');
+  assert.equal(capabilities.renderer.fallback, false);
   assert.equal(capabilities.renderer.webgl2.active, true);
   assert.equal(capabilities.features.streamedChunks, true);
   assert.equal(capabilities.features.skeletalAnimation, true);

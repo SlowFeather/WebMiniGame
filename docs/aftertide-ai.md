@@ -23,7 +23,7 @@ npm run -s story -- --op schema
 
 ## 操作浏览器
 
-`npm run -s ai -- life` 从标准输入按行接收 JSON，每行输出一次结果，同一进程共享一个浏览器会话。默认启动只监听本机的临时静态服务器，从 `dist` 加载游戏；也能用 `--url http://127.0.0.1:5173/` 连接已有服务。`--file` 可传包含命令数组的 JSON，第一条失败即停止。省略 `--realtime` 时模拟时钟由驱动推进。
+`npm run -s ai -- life` 从标准输入按行接收 JSON，每行输出一次结果，同一进程共享一个浏览器会话。默认启动只监听本机的临时静态服务器，从 `dist` 加载游戏；也能用 `--url http://127.0.0.1:5173/` 连接已有服务。用 `--backend auto|webgpu|webgl2` 选择 3D 后端，旧参数 `--webgl2` 仍可用。`--file` 可传包含命令数组的 JSON，第一条失败即停止。省略 `--realtime` 时模拟时钟由驱动推进。
 
 ```jsonl
 {"op":"test.start","id":"voice-witness"}

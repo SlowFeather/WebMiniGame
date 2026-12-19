@@ -3,6 +3,7 @@ import {
   FolderOpen, Orbit, RotateCcw, Settings, Sparkle, Undo2, Waves, X, CloudRain, Sun
 } from 'lucide';
 import { Engine } from './engine/core/Engine';
+import type { Backend } from './engine/3d';
 import { ComponentSystem } from './engine/core/ComponentSystem';
 import { Journey, storageKey, transitionTicks } from './life/journey';
 import { chapters, pages, dimension } from './life/story';
@@ -19,6 +20,8 @@ const set = (id: string, text: string) => {
 createIcons({ nameAttr: 'data-icon', icons: { ChevronRight, ChevronUp, Download, Droplet, FolderOpen, Settings, Sparkle, RotateCcw, X } });
 el('texture').style.backgroundImage = `url(${require('./life/paper-grain.webp')})`;
 const params = new URLSearchParams(location.search);
+const requestedBackend: Backend = params.get('backend') === 'webgpu' || params.get('backend') === 'webgl2'
+  ? params.get('backend') as Backend : 'auto';
 const engine = Engine.instance;
 const driver = params.get('driver') === '1';
 const game = new Journey(driver);
@@ -63,7 +66,7 @@ function fail(error: unknown) {
 async function ensureWorld() {
   if (!three() || world) return;
   loading ??= import(/* webpackChunkName: "life-world" */ './life/world').then(async module => {
-    world = await module.makeWorld(volume, params.get('backend') === 'webgl2', fail);
+    world = await module.makeWorld(volume, requestedBackend, fail);
     wake();
   });
   return loading;

@@ -38,7 +38,8 @@ const unwrap = e => e instanceof z.ZodError ? e.issues[0].message : e.message;
 const options = {
   file: { type: 'string' }, op: { type: 'string' }, url: { type: 'string' },
   size: { type: 'string', default: '1280x800' }, touch: { type: 'boolean' },
-  webgl2: { type: 'boolean' }, realtime: { type: 'boolean' }, help: { type: 'boolean' }
+  webgl2: { type: 'boolean' }, backend: { type: 'string' },
+  realtime: { type: 'boolean' }, help: { type: 'boolean' }
 };
 
 async function serve(server, target) {
@@ -80,7 +81,7 @@ async function run() {
   const { values, positionals } = parseArgs({ options, allowPositionals: true });
   const [target = 'life'] = positionals;
   if (values.help) {
-    console.log('npm run -s ai -- [editor|life] [--file script.json | --op capabilities] [--url http://127.0.0.1:8084/] [--size 390x844] [--touch] [--webgl2] [--realtime]\nDefault input: one JSON command per line on stdin. Commands: cli.schema, capabilities.');
+    console.log('npm run -s ai -- [editor|life] [--file script.json | --op capabilities] [--url http://127.0.0.1:8084/] [--size 390x844] [--touch] [--backend auto|webgpu|webgl2] [--webgl2] [--realtime]\nDefault input: one JSON command per line on stdin. Commands: cli.schema, capabilities.');
     return;
   }
   if (!['editor', 'life'].includes(target) || positionals.length > 1 || (values.file && values.op)) throw Error('Invalid arguments. See --help');
@@ -95,7 +96,10 @@ async function run() {
     const url = new URL(`${target}.html`, values.url || await serve(server, target));
     if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
       throw Error('The driver accepts local servers only');
-    if (values.webgl2) url.searchParams.set('backend', 'webgl2');
+    if (values.webgl2 && values.backend && values.backend !== 'webgl2')
+      throw Error('--webgl2 conflicts with --backend');
+    if (values.backend) url.searchParams.set('backend', z.enum(['auto', 'webgpu', 'webgl2']).parse(values.backend));
+    else if (values.webgl2) url.searchParams.set('backend', 'webgl2');
     if (!values.realtime) url.searchParams.set('driver', '1');
     browser = await chromium.launch({ channel: process.env.WMG_BROWSER || undefined, headless: true });
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: !!values.touch });

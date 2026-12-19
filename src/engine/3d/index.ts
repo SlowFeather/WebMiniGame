@@ -6,7 +6,7 @@ export { Node3D } from './Node3D';
 export { createSurface } from './Surface';
 export type { SurfaceOptions, Shading } from './Surface';
 export { RenderSystem3D } from './RenderSystem3D';
-export type { ViewOptions } from './RenderSystem3D';
+export type { Backend, ViewOptions } from './RenderSystem3D';
 export type { Quality } from './Resolution';
 
 export async function createGame3D(options: ViewOptions) {

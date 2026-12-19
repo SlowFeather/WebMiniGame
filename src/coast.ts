@@ -5,7 +5,7 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GameObject } from './engine/core/GameObject';
 import { Script } from './engine/components/Script';
-import { createGame3D, Quality, Shading } from './engine/3d';
+import { createGame3D, type Backend, Quality, Shading } from './engine/3d';
 import { createCoast } from './example/coastScene';
 
 createIcons({ nameAttr: 'data-icon', icons: {
@@ -15,18 +15,19 @@ createIcons({ nameAttr: 'data-icon', icons: {
 const el = (id: string) => document.getElementById(id)!;
 const canvas = el('coast') as HTMLCanvasElement;
 const quality = el('quality') as HTMLSelectElement;
-const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
+const queryBackend = new URLSearchParams(location.search).get('backend');
+const requestedBackend: Backend = queryBackend === 'webgpu' || queryBackend === 'webgl2' ? queryBackend : 'auto';
 
 function showError(error: Error) {
   console.error(error);
   el('message').textContent = '无法渲染 3D 场景，请检查浏览器的图形加速设置。';
-  el('retry').hidden = forceGL;
+  el('retry').hidden = requestedBackend === 'webgl2';
   el('notice').hidden = el('back').hidden = false;
 }
 
 async function start() {
   const { engine, view } = await createGame3D({
-    canvas, backend: forceGL ? 'webgl2' : 'auto',
+    canvas, backend: requestedBackend,
     antialias: !matchMedia('(pointer: coarse)').matches,
     onError(error) {
       engine.stop();
