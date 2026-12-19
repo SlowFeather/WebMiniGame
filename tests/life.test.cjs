@@ -1,10 +1,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
 const { Journey, transitionTicks } = require('../src/life/journey');
 const { pages, chapters } = require('../src/life/story');
 const { agent, walk } = require('../tools/life-agent.cjs');
 const { auditPacing, targetMs } = require('../tools/pacing-audit.cjs');
+
+test('AI browser CLI publishes an input schema with optional route defaults', () => {
+  const output = execFileSync(process.execPath, [path.resolve(__dirname, '../tools/ai.cjs'),
+    'life', '--op', 'cli.schema'], { encoding: 'utf8' });
+  const schema = JSON.parse(output).data;
+  const play = schema.oneOf.find(command => command.properties.op.const === 'cli.play');
+  assert.deepEqual(play.required, ['op']);
+  assert.ok(play.properties.decisions);
+});
 
 test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {
   const game = new Journey(true);

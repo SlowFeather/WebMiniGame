@@ -84,7 +84,7 @@ async function run() {
     return;
   }
   if (!['editor', 'life'].includes(target) || positionals.length > 1 || (values.file && values.op)) throw Error('Invalid arguments. See --help');
-  if (values.op === 'cli.schema') { print({ ok: true, data: z.toJSONSchema(actions) }); return; }
+  if (values.op === 'cli.schema') { print({ ok: true, data: z.toJSONSchema(actions, { io: 'input' }) }); return; }
   const [width, height] = z.tuple([z.int().min(240).max(4096), z.int().min(240).max(4096)])
     .parse(values.size.split('x').map(Number));
   const script = values.file ? z.array(z.json()).min(1).parse(JSON.parse(await fs.readFile(values.file, 'utf8'))) :
@@ -162,7 +162,7 @@ async function run() {
       const cmd = actions.parse(input);
       let data = null;
       switch (cmd.op) {
-        case 'cli.schema': data = z.toJSONSchema(actions); break;
+        case 'cli.schema': data = z.toJSONSchema(actions, { io: 'input' }); break;
         case 'cli.play': data = await play(cmd); break;
         case 'cli.assert': data = assertLast(last, cmd); break;
         case 'cli.reload': pixels = undefined; await page.reload(); await ready(); break;
