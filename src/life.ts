@@ -294,6 +294,10 @@ function draw() {
     if (s.done.length === m.houses!.length) goal = '走出旧街';
   }
   if (s.mode === 'current' && game.page.chapter >= 6) goal = '避开来车，收集站台的星光';
+  if (game.phase === 'ready' || s.mode === 'street') {
+    const additions = game.progression.additions.slice(0, 2).join('；');
+    goal = `${goal} · 本节展开：${additions}`;
+  }
   if (s.mode === 'crossing' || s.mode === 'album') {
     const action = el('action'), label = s.weather ? '转晴' : '落雨';
     if (action.title !== label) {

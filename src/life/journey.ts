@@ -273,6 +273,10 @@ export class Journey {
   }
   get chapter() { return chapters[this.page.chapter]; }
   get decisions() { return { ...this.branch }; }
+  get progression() {
+    const sequence = pages.map(page => resolvePage(page, this.branch));
+    return progressionFor(this.page, this.current, sequence);
+  }
   get travelling() { return this.transition > 0; }
   get continuous() {
     if (this.travelling) return true;
@@ -585,8 +589,6 @@ export class Journey {
   }
   state() {
     const r = this.round;
-    const sequence = pages.map(page => resolvePage(page, this.branch));
-    const pageIndex = this.current;
     return { id: this.page.id, title: this.page.title, chapter: this.chapter.title, dimension: dimension(this.page.mode),
       phase: this.phase, paused: this.paused, preview: this.preview, transition: this.transition, tick: r.tick, elapsed: this.elapsed,
       activeMs: this.activeMs, bookmark: this.bookmark, quest: this.page.quest && { ...this.page.quest },
@@ -594,7 +596,7 @@ export class Journey {
       health: r.health, shield: r.shield, cooldown: r.cooldown, progress: this.fraction,
       unlocked: this.unlocked, failures: this.save.failures, choices: this.decisions,
       choice: this.phase === 'choice' ? this.page.choice : undefined,
-      progression: progressionFor(this.page, pageIndex, sequence), stage: structuredClone(r.stage) };
+      progression: this.progression, stage: structuredClone(r.stage) };
   }
   story() {
     const sequence = pages.map(page => resolvePage(page, this.branch));
