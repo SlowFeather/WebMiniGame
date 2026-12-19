@@ -14,5 +14,17 @@
   {"op":"cli.assert","path":"draws","value":0},
   {"op":"cli.assert","path":"sleeping","value":true},
   {"op":"cli.capture","name":"yard-still-world-desktop"},
+  {"op":"test.start","id":"work-lift"},
+  {"op":"cli.waitFor","path":"stats.render.projection.clocktower","value":true},
+  {"op":"game.camera","yaw":0.89},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stats.render.projection.inFrame","value":true},
+  {"op":"cli.pixels"},
+  {"op":"cli.capture","name":"work-bridges-desktop"},
+  {"op":"cli.tapCell","cell":101},
+  {"op":"game.step","frames":1},
+  {"op":"cli.assert","path":"stage.at","value":101},
+  {"op":"cli.pixels"},
+  {"op":"cli.assert","path":"changed","compare":"gt","value":8},
   {"op":"test.end"}
 ]

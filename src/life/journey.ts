@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { baseOrder, chapters, dimension, pages, pageSchema, resolvePage, storyDimension, type StoryPage } from './story';
-import { expectedPageMs, expectedPacing } from './pacing';
+import { expectedPacing } from './pacing';
 import { progressionFor } from './progression';
 import { angle, type Cue, type Input, level, neutral, progress, Round, stageSchema } from './levels';
 import { balances, fitsRoom, parseRoom, roomAt } from './household';
@@ -9,6 +9,7 @@ import { fitsLoom } from './loom';
 import { fitsMirror } from './recording';
 import type { DimensionShift } from './dimension';
 import { agenda } from './calendar';
+import { fitsWheel } from './tidewheel';
 
 const index = z.int().min(0).max(4095);
 const ticks = z.int().min(0).max(1e8);
@@ -45,8 +46,8 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('capabilities') }),
   z.strictObject({ op: z.literal('game.state') }),
   z.strictObject({ op: z.literal('game.observe') }),
-  z.strictObject({ op: z.literal('game.pacing') }),
-  z.strictObject({ op: z.literal('game.story') }),
+  z.strictObject({ op: z.literal('game.pacing'), decisions: choices.optional() }),
+  z.strictObject({ op: z.literal('game.story'), decisions: choices.optional() }),
   z.strictObject({ op: z.literal('game.memories') }),
   z.strictObject({ op: z.literal('game.letters') }),
   z.strictObject({ op: z.literal('game.input'), input: move }),
@@ -56,7 +57,7 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('game.restart') }),
   z.strictObject({ op: z.literal('game.skip') }),
   z.strictObject({ op: z.literal('game.choose'), option: z.union([z.literal(0), z.literal(1)]) }),
-  z.strictObject({ op: z.literal('game.levels') }),
+  z.strictObject({ op: z.literal('game.levels'), chapter: pageSchema.shape.id.optional(), decisions: choices.optional() }),
   z.strictObject({ op: z.literal('game.level.select'), id: z.string(), decisions: choices.optional() }),
   z.strictObject({ op: z.literal('game.level.exit') }),
   z.strictObject({ op: z.literal('game.settings'), patch: options.partial() }),
@@ -85,6 +86,7 @@ const makeLevel = (page: StoryPage, choices: Slot['choices'] = {}, stored?: Slot
 };
 const order = pages.map(p => p.id);
 const revisions = Object.fromEntries(pages.map(p => [p.id, `${p.mode}:${p.challenge}:${p.stops?.length ?? 0}` +
+  (p.wheel ? `:${seedOf(JSON.stringify(p.wheel))}` : '') +
   (p.houses ? `:${seedOf(p.houses.map(h => h.id).join(':'))}` : '') +
   (p.alternate ? `:${seedOf(JSON.stringify([p.alternate.chapter, p.alternate.mode, p.alternate.challenge]))}` : '')]));
 const positions = new Map(order.map((id, i) => [id, i]));
@@ -186,7 +188,8 @@ function checkedSave(input: unknown) {
             Math.abs(v % l.width - s.path[j - 1] % l.width) +
             Math.abs(Math.floor(v / l.width) - Math.floor(s.path[j - 1] / l.width)) !== 1))) throw Error('Broken path');
     }
-    if ((slot.phase === 'ready') !== (slot.tick === 0) || slot.shield > 44 || slot.cooldown > 235 ||
+    // Skipping the last page opens the ending without solving or even starting its puzzle.
+    if ((slot.phase !== 'ending' && (slot.phase === 'ready') !== (slot.tick === 0)) || slot.shield > 44 || slot.cooldown > 235 ||
         slot.glow > 26 || slot.hurt > 80 || slot.repeat > 15) throw Error('Invalid timing');
     if (s.mode === 'calendar' && (s.at >= l.width * 3 || agenda(l.week!, s.shifts).invalid) ||
         s.mode === 'street' && (s.at >= page.houses!.length || new Set(s.done).size !== s.done.length ||
@@ -207,6 +210,7 @@ function checkedSave(input: unknown) {
         s.mode === 'weave' && (s.bits >= 2 ** (l.width ** 2) || s.moves.some(i => i >= l.width ** 2)) ||
         s.mode === 'table' && (s.meals > l.dishes.length || s.meals > s.row || Math.abs(s.x) > 0.84) ||
         s.mode === 'knot' && (s.rings > l.turns.length || s.tension < 0 || s.tension >= 1 || Math.abs(s.turn) > Math.PI) ||
+        s.mode === 'unwind' && !fitsWheel(l.wheel!, s) ||
         s.mode === 'prism' && (s.lights.length > l.targets.length || s.lights.some((v, j) => v !== l.targets[l.targets.length - s.lights.length + j])) ||
         s.mode === 'maze' && s.lights.some(v => !l.board!.lights.includes(v)) ||
         s.mode === 'shoal' && (s.size < 0.01 || s.size > 0.2 || s.eaten > l.quota || Math.hypot(s.x, s.y) > 1 ||
@@ -216,7 +220,7 @@ function checkedSave(input: unknown) {
     const complete = s.mode === 'street' ? false : s.mode === 'maze' ? !s.lights.length && s.at === l.board!.target :
       s.mode === 'island' ? progress(l, s) === 1 && s.at === l.board!.target :
       s.mode === 'shoal' ? done && s.eaten === l.quota : progress(l, s) >= 1;
-    if (complete !== done) throw Error('Inconsistent checkpoint phase');
+    if (slot.phase !== 'ending' && complete !== done) throw Error('Inconsistent checkpoint phase');
   }
   return parsed;
 }
@@ -247,6 +251,7 @@ export class Journey {
   constructor(driver = false, private readonly clock = () => performance.now()) {
     this.driver = driver;
     this.round = this.fresh();
+    this.save.slots[this.page.id] = this.snapshot();
   }
   get settings() { return this.save.settings; }
   get preview() { return !!this.original; }
@@ -322,6 +327,8 @@ export class Journey {
     if (this.phase === 'ready') return !this.settings.reduceMotion && ['current', 'undertow', 'prism'].includes(this.page.mode);
     if (this.round.tick < 360 || this.round.hurt || this.round.glow) return true;
     if (this.page.mode === 'knot') return this.round.stage.mode === 'knot' && this.round.stage.tension > 0;
+    if (this.round.stage.mode === 'unwind')
+      return !!(this.round.stage.hop || this.round.stage.offset || this.round.stage.coast);
     if (this.round.stage.mode === 'crossing') return this.round.tick < this.round.stage.arrived + 360;
     return !['maze', 'island', 'weave', 'carry', 'ledger', 'loom', 'album', 'score', 'mirror', 'street', 'calendar'].includes(this.page.mode);
   }
@@ -335,16 +342,16 @@ export class Journey {
     }
     if (stage.mode === 'crossing' && stage.found > 0) return map.town!.stops[stage.found - 1][1];
     switch (id) {
-      case 'campus-1': return this.branch.exam === 0 ? '海边宿舍的第一夜，翻一个身就有一艘船靠岸。'
-        : this.branch.exam === 1 ? '课上修的第一张旧照片，拍的是伞铺门前的街。' : line;
-      case 'work-1': return this.branch.debt === 0 ? '欠条轻了些。车窗里，家乡的站台却越来越远。'
-        : this.branch.debt === 1 ? '返程的车快开了。你还在把最后两个橘子塞进我的口袋。' : line;
+      case 'campus-1': return this.branch.exam === 0 ? '造桥岛的第一夜，翻一个身就有一艘船靠岸。'
+        : this.branch.exam === 1 ? '补光坊送来一箱褪色的街。我提起第一张，认出了伞铺的窗。' : line;
+      case 'work-1': return this.branch.debt === 0 ? '月契薄了一页。车窗里，家乡的站台却越来越远。'
+        : this.branch.debt === 1 ? '归航票只剩半截。临行前，你往我口袋里塞了两颗橘子大小的太阳。' : line;
       case 'winter-2': return this.branch.yard === 0 ? '阿禾寄来一张明信片。背面，那艘纸船终于到了海边。'
         : this.branch.yard === 1 ? '阿禾寄来一张明信片。屋顶看雨的塔，还留着我的座位。' : line;
-      case 'stone-3': return this.branch.daughter === 1 ? '女儿在我的墓碑前，哼起了那首走调的歌。' : line;
-      case 'school-1': return this.branch.yard === 1 ? '从屋顶的塔能望见小学。原来，路有这么长。' : line;
-      case 'high-1': return this.branch.voice === 0 ? '新学期，阿禾和我成了学校第一个倾听小组的成员。'
-        : this.branch.voice === 1 ? '阿禾的家人给我回了信。那封信陪我进了高中。' : line;
+      case 'stone-3': return this.branch.daughter === 1 ? '女儿对着那块无字的石头，哼起了那首走调的歌。石头记得第二段。' : line;
+      case 'school-1': return this.branch.yard === 1 ? '从看雨塔上能望见纸岛。路只有一指长，走起来却要整整六年。' : line;
+      case 'high-1': return this.branch.voice === 0 ? '守灯人分给我们一盏灯。往后，有人敲门，我和阿禾就去听。'
+        : this.branch.voice === 1 ? '阿禾的家人给我回了信。我把信折成一盏灯，带进倒数之塔。' : line;
       default: return line;
     }
   }
@@ -443,6 +450,7 @@ export class Journey {
       this.impulse = undefined;
       this.held = { ...neutral };
     }
+    this.persist();
     if (this.page.choice) this.branch[this.chapter.id] = 0;
     this.activity();
     this.transit(false);
@@ -453,6 +461,7 @@ export class Journey {
     if (override?.mode === 'street' && !pages[i].houses) throw Error('Street previews require houses');
     if (!validDecisions(pages[i], decisions)) throw Error('Preview needs an earlier choice');
     const page = { ...resolvePage(pages[i], decisions), ...override };
+    if (override?.wheel && page.mode !== 'unwind') throw Error('Wheel overrides require unwind mode');
     if (override?.room) {
       if (page.mode !== 'carry') throw Error('Room overrides require carry mode');
       parseRoom(override.room);
@@ -490,19 +499,33 @@ export class Journey {
     const branch = Object.fromEntries(Array.from(allowed, key => [key, decisions?.[key] ?? this.branch[key] ?? 0]));
     this.previewAt(id, branch);
   }
-  levels() {
-    const sequence = pages.map(page => resolvePage(page, this.branch));
-    return pages.map((base, i) => {
+  private route(decisions: Slot['choices'] = {}, scope = chapters.length) {
+    if (Object.keys(decisions).some(key => !chapters.slice(0, scope).some(item => item.choice && item.id === key)))
+      throw Error('Catalog needs an earlier choice');
+    const path = { ...this.branch, ...decisions };
+    return { path, sequence: pages.map(page => resolvePage(page, path)) };
+  }
+  levels(chapter?: string, decisions?: Slot['choices']) {
+    const scope = chapter === undefined ? chapters.length : chapters.findIndex(item => item.id === chapter);
+    if (scope < 0) throw Error('Unknown story chapter');
+    const { path, sequence } = this.route(decisions, scope);
+    const records = this.original ?? this.save;
+    const selected = chapter ? pages.filter(page => page.chapter === scope) : pages;
+    return selected.map(base => {
+      const i = positions.get(base.id)!;
       const page = sequence[i];
+      const sameRoute = i === this.current && chapters.slice(0, base.chapter).every(c =>
+        !c.choice || (path[c.id] ?? 0) === (this.branch[c.id] ?? 0));
       return {
         id: base.id, title: page.title, chapter: chapters[base.chapter].id,
         chapterIndex: base.chapter, chapterTitle: chapters[base.chapter].title, age: chapters[base.chapter].age,
         part: base.part, mode: page.mode, dimension: dimension(page.mode), storyDimension: storyDimension(page),
         challenge: page.challenge,
         progression: progressionFor(page, i, sequence),
-        unlocked: this.preview ? i <= this.save.unlocked : i <= this.unlocked && this.available(base.id),
-        current: !this.preview && i === this.current,
-        preview: this.preview && i === this.current
+        variant: base.alternate && { chapter: base.alternate.chapter, option: path[base.alternate.chapter] ?? 0 },
+        unlocked: !!records.slots[base.id] && !records.slots[base.id].unvisited,
+        current: !this.preview && sameRoute,
+        preview: this.preview && sameRoute
       };
     });
   }
@@ -580,7 +603,7 @@ export class Journey {
   gesture(input: Input) {
     this.activity();
     if (!input.x && !input.y && (this.held.x || this.held.y) && !this.impulse && !this.round.repeat &&
-        ['maze', 'island', 'weave', 'carry', 'ledger', 'prism', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar'].includes(this.page.mode))
+        ['maze', 'island', 'weave', 'carry', 'ledger', 'prism', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar', 'unwind'].includes(this.page.mode))
       this.impulse = { x: this.held.x, y: this.held.y, left: 1 };
     this.held = { ...input, action: input.action || this.held.action, tap: input.tap ?? this.held.tap,
       turn: (input.turn ?? 0) + (this.held.turn ?? 0) };
@@ -642,6 +665,7 @@ export class Journey {
         ? bridgeOpen(r.map.room!, r.stage.boxes) : undefined,
       dimensionShift: this.dimensionShift,
       phase: this.phase, paused: this.paused, preview: this.preview, transition: this.transition, tick: r.tick, elapsed: this.elapsed,
+      endingSkipped: this.phase === 'ending' ? this.fraction < 1 : undefined,
       activeMs: this.activeMs, bookmark: this.bookmark, quest: this.page.quest && { ...this.page.quest },
       address: this.page.address && { ...this.page.address },
       health: r.health, shield: r.shield, cooldown: r.cooldown, progress: this.fraction,
@@ -649,29 +673,32 @@ export class Journey {
       choice: this.phase === 'choice' ? this.page.choice : undefined,
       progression: this.progression, stage: structuredClone(r.stage) };
   }
-  story() {
-    const sequence = pages.map(page => resolvePage(page, this.branch));
+  story(decisions?: Slot['choices']) {
+    const { sequence } = this.route(decisions);
     return structuredClone(chapters).map(chapter => ({
       ...chapter,
       pages: chapter.pages.map(page => {
         const index = positions.get(page.id)!;
-        return { ...page, progression: progressionFor(sequence[index], index, sequence) };
+        const selected = sequence[index];
+        const { title, line, mode, challenge } = selected;
+        return { ...page, title, line, mode, challenge,
+          dimension: dimension(mode), storyDimension: storyDimension(selected),
+          progression: progressionFor(selected, index, sequence) };
       })
     }));
   }
-  pacing() {
+  pacing(decisions?: Slot['choices']) {
+    const { sequence } = this.route(decisions);
     const pageMs = { ...this.save.pageMs };
     if (!this.driver && this.lastSample !== undefined && this.samplePageId) {
       const now = this.clock();
       const delta = Math.max(0, now - this.lastSample);
       pageMs[this.samplePageId] = (pageMs[this.samplePageId] ?? 0) + delta;
     }
-    const design = expectedPacing(chapters, pages);
-    const sequence = pages.map(page => resolvePage(page, this.branch));
-    const durations = pages.map(page => ({
-      id: page.id, title: page.title, chapter: chapters[page.chapter].id,
-      expectedMs: expectedPageMs(page), activeMs: pageMs[page.id] ?? 0,
-      progression: progressionFor(sequence[positions.get(page.id)!], positions.get(page.id)!, sequence)
+    const design = expectedPacing(chapters, sequence);
+    const durations = design.pages.map((page, index) => ({
+      ...page, activeMs: pageMs[page.id] ?? 0,
+      progression: progressionFor(sequence[index], index, sequence)
     }));
     return {
       source: this.driver ? 'fixed-step-driver' : 'active-player-clock',
@@ -724,9 +751,9 @@ export class Journey {
             touchAndKeyboard: true, cameraOrbit: true
           }
         } };
-        case 'game.pacing': return { ok: true, data: this.pacing() };
-        case 'game.story': return { ok: true, data: this.story() };
-        case 'game.levels': return { ok: true, data: this.levels() };
+        case 'game.pacing': return { ok: true, data: this.pacing(cmd.decisions) };
+        case 'game.story': return { ok: true, data: this.story(cmd.decisions) };
+        case 'game.levels': return { ok: true, data: this.levels(cmd.chapter, cmd.decisions) };
         case 'game.memories': return { ok: true, data: this.memories() };
         case 'game.letters': return { ok: true, data: this.letters };
         case 'game.observe': return { ok: true, data: { ...this.state(), map: structuredClone(this.round.map),

@@ -49,10 +49,10 @@ export function plan(week: Week, current: number[] = []) {
 
 export function weekOf(chapter: number, rank: number, rng: () => number): Week {
   const width = rank < 3 ? 4 : rank < 5 ? 5 : rank < 7 ? 6 : 7;
-  const names = chapter < 10 ? ['上课', '谈心', '值日'] : chapter < 12 ? ['复习', '运动', '家务'] :
-    chapter === 12 ? ['上课', '打工', '社团'] : chapter === 13 ? ['兼职', '看房', '还款'] :
-    chapter === 14 ? ['勘察', '制图', '回访'] : chapter === 15 ? ['订席', '请柬', '搬家'] :
-    chapter < 18 ? ['工作', '陪伴', '家务'] : chapter === 18 ? ['探视', '取物', '换班'] : ['散步', '会友', '修伞'];
+  const names = chapter < 10 ? ['读潮', '听风', '守灯'] : chapter < 12 ? ['温书', '踏浪', '归巢'] :
+    chapter === 12 ? ['学艺', '采光', '渡海'] : chapter === 13 ? ['采光', '寻窗', '还月'] :
+    chapter === 14 ? ['造窗', '还月', '归航'] : chapter === 15 ? ['摆花', '寄雁', '合檐'] :
+    chapter < 18 ? ['造窗', '哄星', '补云'] : chapter === 18 ? ['守灯', '取暖', '换潮'] : ['踏霜', '访友', '修伞'];
   const roles = Array.from({ length: width * 3 }, (_, i) => (Math.floor(i / width) + i % width) % 3);
   const busy: number[] = [], goal = [0, 0, 0], capacity: number[] = [], selected: number[] = [];
   const cost = roles.map(() => 1 + Math.floor(rng() * 3)), pairs: [number, number][] = [];

@@ -1,6 +1,30 @@
 import { cream, dot, fill, ink, ring, rose, sea, spark, stroke, sun, type Paint } from './art';
 import { arrows, bridgeOpen, type Room } from './rooms';
 
+export function paintWeatherBridge(c: Paint, rain: boolean, open: boolean) {
+  c.fillStyle = rain ? (open ? '#40c8bd' : '#194e67') : (open ? '#f5a23a' : '#733849');
+  c.fillRect(-0.5, -0.5, 1, 1);
+  const mark = open ? ink : rain ? '#8de7ed' : '#ffce86';
+  c.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    c.fillStyle = open ? cream : mark;
+    c.fillRect(-0.5, side * 0.432 - 0.033, 1, 0.066);
+    if (rain) {
+      const y = side * 0.14;
+      c.beginPath(); c.moveTo(-0.31, y);
+      c.bezierCurveTo(-0.16, y - 0.24, 0.16, y + 0.24, 0.31, y);
+      stroke(c, mark, 0.093);
+    }
+  }
+  if (!rain) {
+    dot(c, 0, 0, 0.15, mark);
+    for (let i = 0; i < 8; i++) {
+      c.rotate(Math.PI / 4);
+      c.beginPath(); c.moveTo(0.24, 0); c.lineTo(0.32, 0); stroke(c, mark, 0.06);
+    }
+  }
+}
+
 // One tile in local coordinates, shared by the overhead chart and the 3D tile textures.
 export function paintFloor(c: Paint, tile: string, open: boolean) {
   const wind = arrows.indexOf(tile);

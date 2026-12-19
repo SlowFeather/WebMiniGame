@@ -26,9 +26,12 @@ const actions = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('cli.export'), name }),
   z.strictObject({ op: z.literal('cli.import'), name }),
   z.strictObject({ op: z.literal('cli.tap'), at: coord }),
+  z.strictObject({ op: z.literal('cli.tapCell'), cell: z.int().min(0).max(2500) }),
   z.strictObject({ op: z.literal('cli.swipe'), from: coord, to: coord, steps: z.int().min(1).max(100).optional() }),
   z.strictObject({ op: z.literal('cli.key'), key: z.string().min(1).max(40), action: z.enum(['press', 'down', 'up']).optional() }),
   z.strictObject({ op: z.literal('cli.wait'), ms: z.int().min(0).max(30000) }),
+  z.strictObject({ op: z.literal('cli.waitFor'), path: z.string().min(1).max(512),
+    value: z.union([z.string(), z.boolean(), z.number()]), timeout: z.int().min(100).max(30000).default(5000) }),
   z.strictObject({ op: z.literal('cli.assert'), path: z.string().max(512),
     compare: z.enum(['eq', 'gt', 'lt', 'gte', 'lte', 'includes']).optional(), value: z.json() })
 ]);
@@ -197,10 +200,20 @@ async function run() {
           break;
         }
         case 'cli.key': await page.keyboard[cmd.action ?? 'press'](cmd.key); break;
-        case 'cli.tap':
-          if (values.touch) await page.touchscreen.tap(...xy(cmd.at));
-          else await page.mouse.click(...xy(cmd.at));
+        case 'cli.tapCell': case 'cli.tap': {
+          let at = cmd.at;
+          if (cmd.op === 'cli.tapCell') {
+            if (target !== 'life') throw Error('Projected cells require life');
+            const observation = await send({ op: 'game.observe' });
+            const tile = observation.data?.stats.render?.projection?.tiles.find(t => t.cell === cmd.cell);
+            if (!tile) throw Error(`Cell ${cmd.cell} has no 3D projection`);
+            at = coord.parse([tile.x, tile.y]);
+            data = { cell: cmd.cell, at };
+          }
+          if (values.touch) await page.touchscreen.tap(...xy(at));
+          else await page.mouse.click(...xy(at));
           break;
+        }
         case 'cli.swipe': {
           const [x, y] = xy(cmd.from), [u, v] = xy(cmd.to), steps = cmd.steps ?? 10;
           if (cdp) {
@@ -217,6 +230,21 @@ async function run() {
           break;
         }
         case 'cli.wait': await page.waitForTimeout(cmd.ms); break;
+        case 'cli.waitFor': {
+          if (target !== 'life') throw Error('Observation waits require life');
+          const handle = await page.waitForFunction(async ({ path, value }) => {
+            const result = await window.GameAI.execute({ op: 'game.observe' });
+            let actual = result.data;
+            for (const key of path.split('.')) {
+              if (actual == null || !Object.hasOwn(actual, key)) return false;
+              actual = actual[key];
+            }
+            return actual === value;
+          }, cmd, { polling: 75, timeout: cmd.timeout });
+          await handle.dispose();
+          data = { path: cmd.path, actual: cmd.value };
+          break;
+        }
         case 'cli.capture': {
           await fs.mkdir(output, { recursive: true });
           const file = path.join(output, `${cmd.name}.png`);

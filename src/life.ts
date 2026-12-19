@@ -1,5 +1,5 @@
 import {
-  AudioLines, ChevronRight, ChevronUp, CircleDot, createElement, createIcons, Download, Droplet,
+  AudioLines, ChevronLeft, ChevronRight, ChevronUp, CircleDot, createElement, createIcons, Download, Droplet, GitFork,
   FolderOpen, Orbit, RotateCcw, Settings, Sparkle, Undo2, Waves, X, CloudRain, Sun
 } from 'lucide';
 import { Engine } from './engine/core/Engine';
@@ -12,6 +12,7 @@ import { controls } from './life/controls';
 import { Sound } from './life/sound';
 import { clamp } from './life/levels';
 import { bridgeOpen } from './life/rooms';
+import { unbound } from './life/tidewheel';
 import { drawDimensionTransition } from './life/dimension';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -19,7 +20,7 @@ const set = (id: string, text: string) => {
   const target = el(id);
   if (target.textContent !== text) target.textContent = text;
 };
-createIcons({ nameAttr: 'data-icon', icons: { ChevronRight, ChevronUp, Download, Droplet, FolderOpen, Settings, Sparkle, RotateCcw, X } });
+createIcons({ nameAttr: 'data-icon', icons: { ChevronLeft, ChevronRight, ChevronUp, Download, Droplet, FolderOpen, GitFork, Settings, Sparkle, RotateCcw, X } });
 el('texture').style.backgroundImage = `url(${require('./life/paper-grain.webp')})`;
 const params = new URLSearchParams(location.search);
 const requestedBackend: Backend = params.get('backend') === 'webgpu' || params.get('backend') === 'webgl2'
@@ -54,6 +55,7 @@ const controlsText = {
   carry: '把物件推上每一道金环', ledger: '把月光分进信封，恰好填满',
   current: '穿过潮门，避开荆棘', undertow: '切换相位，穿过下一道潮门',
   shoal: '吸收微光，靠近月心', maze: '点亮星芒，找到出口',
+  unwind: '转动潮盘，借桥换轨，解开星结',
   knot: '让金线的缺口对准上方', breath: '听见雨钟，在回声将落未落时轻点', weave: '熄灭彼此相连的灯',
   table: '接住与上方同形的星屑', island: '踏遍每块石板，走进光门', prism: '沿着棱，寻找红色的回声'
 };
@@ -97,9 +99,106 @@ game.onSave = data => {
 game.onCue = sound.cue;
 game.onStats = () => ({ frames, backend: three() ? world?.view.backend : 'canvas2d',
   render: three() && world ? { ...world.view.getRenderStats(), capabilities: world.view.capabilities(),
-    camera: { yaw: game.cameraYaw } } : null,
+    camera: { yaw: game.cameraYaw }, projection: spatial3d() ? world.projection() : undefined } : null,
   sleeping: engine.getDebugInfo().sleeping });
 type SlotView = 'checkpoints' | 'levels' | 'memories';
+const chapterList = el<HTMLSelectElement>('chapterList');
+const branches = el<HTMLButtonElement>('branches');
+const prevChapter = el<HTMLButtonElement>('prevChapter'), nextChapter = el<HTMLButtonElement>('nextChapter');
+chapterList.add(new Option(`全部章节 · ${pages.length} 关`, ''));
+chapters.forEach((chapter, i) => {
+  chapterList.add(new Option(`${String(i + 1).padStart(2, '0')}  ${chapter.title}`, chapter.id));
+});
+let routeDraft = game.decisions;
+function drawCatalog(slots: HTMLElement) {
+  slots.replaceChildren();
+  slots.scrollTop = 0;
+  const chapterIndex = chapterList.selectedIndex - 1;
+  const scope = chapterIndex < 0 ? chapters : chapters.slice(0, chapterIndex);
+  const prior = scope.filter(c => c.choice);
+  branches.disabled = !prior.length;
+  prevChapter.disabled = chapterIndex <= 0;
+  nextChapter.disabled = chapterIndex >= chapters.length - 1;
+  if (branches.disabled) branches.setAttribute('aria-expanded', 'false');
+  const picker = document.createElement('div'), list = document.createElement('div');
+  picker.id = 'branchChoices';
+  picker.hidden = branches.getAttribute('aria-expanded') !== 'true';
+  if (game.preview) {
+    const back = document.createElement('button');
+    back.className = 'row spread';
+    back.append('退出验收预览', createElement(Undo2));
+    back.onclick = () => { reset(); game.endPreview(); };
+    slots.append(back);
+  }
+  slots.append(picker, list);
+  for (const c of prior) {
+    const label = document.createElement('label'), select = document.createElement('select');
+    label.textContent = c.title;
+    select.add(new Option(c.choice![1], '0'));
+    select.add(new Option(c.choice![2], '1'));
+    select.value = String(routeDraft[c.id] ?? 0);
+    select.onchange = () => {
+      routeDraft[c.id] = select.value === '1' ? 1 : 0;
+      drawEntries();
+    };
+    label.append(select);
+    picker.append(label);
+  }
+  function drawEntries() {
+    const decisions = Object.fromEntries(prior.map(c => [c.id, routeDraft[c.id] ?? 0]));
+    const entries = game.levels(chapterList.value || undefined, decisions);
+    list.replaceChildren();
+    let chapter = '';
+    for (const entry of entries) {
+      if (entry.chapter !== chapter) {
+        chapter = entry.chapter;
+        const h = document.createElement('h3');
+        h.textContent = `${String(entry.chapterIndex + 1).padStart(2, '0')}  ${entry.chapterTitle} · ${entry.age}`;
+        list.append(h);
+      }
+      const b = document.createElement('button');
+      b.className = `level${entry.current ? ' current' : ''}${entry.preview ? ' preview' : ''}`;
+      const title = document.createElement('span');
+      title.className = 'level-title';
+      const name = document.createElement('span');
+      name.textContent = `${entry.part + 1}. ${entry.title}`;
+      if (entry.variant) {
+        const choice = chapters.find(c => c.id === entry.variant!.chapter)!.choice!;
+        name.append(createElement(GitFork));
+        name.title = `分支：${choice[entry.variant.option + 1]}`;
+      }
+      const mark = document.createElement('span');
+      mark.textContent = entry.preview ? '预览中' : entry.current ? '当前' : entry.unlocked ? '已到达' : '验收';
+      title.append(name, mark);
+      const meta = document.createElement('span');
+      meta.className = 'level-meta';
+      meta.textContent = `${entry.progression.label} · 难度 ${entry.challenge}`;
+      const added = document.createElement('span');
+      added.className = 'level-add';
+      added.textContent = entry.progression.additions.join('；');
+      b.append(title, meta, added);
+      b.onclick = () => {
+        reset();
+        const path = Object.fromEntries(chapters.slice(0, entry.chapterIndex).filter(c => c.choice)
+          .map(c => [c.id, decisions[c.id]]));
+        const selected = game.execute({ op: 'game.level.select', id: entry.id, decisions: path });
+        if (!selected.ok) set('warning', selected.error?.message ?? '无法进入该关卡。');
+      };
+      list.append(b);
+    }
+    set('duration', `${entries.length} 关 · 验收预览`);
+  }
+  drawEntries();
+}
+chapterList.onchange = () => drawCatalog(el('slots'));
+prevChapter.onclick = () => { chapterList.selectedIndex--; drawCatalog(el('slots')); };
+nextChapter.onclick = () => { chapterList.selectedIndex++; drawCatalog(el('slots')); };
+branches.onclick = () => {
+  const open = branches.getAttribute('aria-expanded') !== 'true';
+  branches.setAttribute('aria-expanded', String(open));
+  el('branchChoices').hidden = !open;
+  el('slots').scrollTop = 0;
+};
 function drawSlots(view: SlotView = 'checkpoints') {
   const slots = el('slots');
   slots.replaceChildren();
@@ -107,9 +206,12 @@ function drawSlots(view: SlotView = 'checkpoints') {
   el('checkpoints').setAttribute('aria-pressed', String(view === 'checkpoints'));
   el('levels').setAttribute('aria-pressed', String(view === 'levels'));
   el('memories').setAttribute('aria-pressed', String(view === 'memories'));
+  menu.classList.toggle('browsing', view === 'levels');
+  el('levelTools').hidden = view !== 'levels';
   el('save').hidden = game.preview;
   el<HTMLButtonElement>('skip').disabled = game.phase === 'ending' || game.travelling;
   if (view === 'memories') {
+    set('duration', '');
     const entries = game.memories();
     const letters = game.letters;
     if (!entries.length && !letters.length) slots.textContent = '还没有收进来的记忆。';
@@ -134,59 +236,11 @@ function drawSlots(view: SlotView = 'checkpoints') {
     return;
   }
   if (view === 'levels') {
-    if (game.preview) {
-      const back = document.createElement('button');
-      back.className = 'row spread';
-      back.append('退出验收预览', createElement(Undo2));
-      back.onclick = () => { reset(); game.endPreview(); };
-      slots.append(back);
-    }
-    const result = game.execute({ op: 'game.levels' });
-    if (!result.ok) {
-      slots.textContent = '关卡目录暂时不可用。';
-      return;
-    }
-    const entries = (result as any).data as {
-      id: string; title: string; chapter: string; chapterIndex: number; chapterTitle: string; age: string; part: number;
-      mode: string; dimension: number; storyDimension: number; challenge: number;
-      unlocked: boolean; current: boolean; preview: boolean;
-      progression: { label: string; additions: string[] };
-    }[];
-    let chapter = '';
-    for (const entry of entries) {
-      if (entry.chapter !== chapter) {
-        chapter = entry.chapter;
-        const h = document.createElement('h3');
-        h.textContent = `${String(entry.chapterIndex + 1).padStart(2, '0')}  ${entry.chapterTitle} · ${entry.age}`;
-        slots.append(h);
-      }
-      const b = document.createElement('button');
-      b.className = `level${entry.current ? ' current' : ''}${entry.preview ? ' preview' : ''}`;
-      const title = document.createElement('span');
-      title.className = 'level-title';
-      const name = document.createElement('span');
-      name.textContent = `${entry.part + 1}. ${entry.title}`;
-      const mark = document.createElement('span');
-      mark.textContent = entry.preview ? '预览中' : entry.current ? '当前' : entry.unlocked ? '已到达' : '验收';
-      title.append(name, mark);
-      const meta = document.createElement('span');
-      meta.className = 'level-meta';
-      meta.textContent = `${entry.progression.label} · 故事视野 ${entry.storyDimension}D · 难度 ${entry.challenge}`;
-      const added = document.createElement('span');
-      added.className = 'level-add';
-      added.textContent = `本关新增：${entry.progression.additions.join('；')}`;
-      b.append(title, meta, added);
-      b.onclick = () => {
-        reset();
-        const selected = game.execute({ op: 'game.level.select', id: entry.id });
-        if (!selected.ok) {
-          set('warning', selected.error?.message ?? '无法进入该关卡。');
-          drawSlots('levels');
-        }
-      };
-      slots.append(b);
-    }
-    set('duration', game.preview ? '验收预览 · 不写入正式存档' : '点击任意关卡进入验收预览');
+    routeDraft = game.decisions;
+    chapterList.value = game.chapter.id;
+    branches.setAttribute('aria-expanded', 'false');
+    drawCatalog(slots);
+    slots.querySelector('.current, .preview')?.scrollIntoView({ block: 'center' });
     return;
   }
   if (!game.preview && game.bookmark) {
@@ -265,6 +319,7 @@ function change() {
     route.append(mark);
   }
   const action = el('action');
+  action.classList.remove('linked');
   const [icon, label] = ({
     calendar: [CircleDot, '安排或取消'],
     street: [ChevronRight, '进入选中的门'],
@@ -275,6 +330,7 @@ function change() {
     carry: [Undo2, '撤回一步'], ledger: [Undo2, '取回上一笔'],
     current: [Waves, '潮汐护盾'], undertow: [Sparkle, '换相'], shoal: [Waves, '冲刺'],
     maze: [Undo2, '回退'], weave: [CircleDot, '拨动'],
+    unwind: [Orbit, '沿小桥换轨'],
     knot: [Orbit, '解线'], breath: [AudioLines, '回应'], island: [Undo2, '回退'], prism: [Orbit, '跨越时间'],
     table: [Waves, '接取']
   } as const)[mode];
@@ -345,10 +401,16 @@ function draw() {
     }
   }
   if (s.mode === 'mirror' && m.pair!.flip) goal = '左右相反 · ' + goal;
+  if (s.mode === 'unwind') {
+    const bridge = m.wheel!.across[s.cell] >= 0;
+    if (unbound(m.wheel!, s)) goal = '潮水已退，穿过外圈的光门';
+    else if (bridge) goal = '桥已接通 · 轻点换轨';
+    el('action').classList.toggle('linked', bridge);
+  }
   if (s.mode === 'carry' && m.room!.bridges.length)
     goal = bridgeOpen(m.room!, s.boxes) ? `桥已升起 · ${goal}` : '点亮一枚金环，让桥升起';
-  set('goal', since >= 352 || game.phase === 'ready' || s.mode === 'street' || s.mode === 'undertow' ? goal : '');
-  el('goal').classList.toggle('opening', game.phase === 'ready' || s.mode === 'street');
+  set('goal', since >= 352 || game.phase === 'ready' || s.mode === 'street' || s.mode === 'undertow' || s.mode === 'unwind' ? goal : '');
+  el('goal').classList.toggle('opening', game.phase === 'ready' || s.mode === 'street' || s.mode === 'unwind');
   const progress = clamp(game.fraction, 0, 1);
   el('line').style.width = `${100 * (game.page.part + progress) / game.chapter.pages.length}%`;
   el('action').style.setProperty('--cool', `${(1 - r.cooldown / 235) * 360}deg`);
@@ -365,6 +427,7 @@ function draw() {
     s.mode === 'current' || s.mode === 'undertow' ? String(s.stars).padStart(2, '0') :
     s.mode === 'shoal' ? `${s.eaten}/${m.quota}` : s.mode === 'maze' ? `${m.board!.lights.length - s.lights.length}/${m.board!.lights.length}` :
     s.mode === 'table' ? `${s.meals}/${m.dishes.length}` : s.mode === 'knot' ? `${s.rings}/${m.turns.length}` :
+    s.mode === 'unwind' ? `${m.wheel!.knots.filter((_, i) => s.lit & 1 << i).length}/${m.wheel!.knots.length}` :
     s.mode === 'breath' ? `${s.beats}/${m.rhythm.beats.length}` : s.mode === 'island' ? `${s.path.length}/${m.board!.walls.filter(v => !v).length}` :
     s.mode === 'prism' ? `${m.targets.length - s.lights.length}/${m.targets.length}` : `${s.bits.toString(2).split('1').length - 1}`;
   set('amount', s.mode === 'maze' && !m.board!.lights.length ? '1' : count);
@@ -478,7 +541,8 @@ Object.assign(window, {
     const before = game.elapsed;
     const result = game.execute(cmd);
     if (!result.ok || typeof cmd !== 'object' || !cmd || !('op' in cmd) ||
-        ['game.observe', 'game.state', 'capabilities', 'save.list', 'game.story', 'game.memories', 'game.letters', 'save.export'].includes(String(cmd.op))) return result;
+        ['game.observe', 'game.state', 'capabilities', 'save.list', 'game.story', 'game.levels', 'game.pacing',
+          'game.memories', 'game.letters', 'save.export'].includes(String(cmd.op))) return result;
     if (driver && cmd.op === 'game.step') now += Math.max(0, game.elapsed - before) / 60;
     if (three()) await ensureWorld();
     if (driver) { dirty = false; draw(); }

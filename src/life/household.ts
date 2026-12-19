@@ -60,8 +60,8 @@ export function carry(room: Room, s: Carry, next: number, undo: boolean) {
 
 // Each intact pay slip belongs in one envelope. Totals come from a hidden valid allocation.
 export function ledger(rank: number, rng: () => number, chapter: number) {
-  const names = chapter === 12 ? ['学费', '车票', '饭钱'] : chapter === 15 ? ['酒席', '鲜花', '旅费'] :
-    chapter >= 16 ? ['房贷', '日用', '学费'] : ['还贷', '房租', '日用'];
+  const names = chapter === 12 ? ['书灯', '渡票', '晨羹'] : chapter === 15 ? ['花席', '花种', '渡票'] :
+    chapter >= 16 ? ['屋契', '烟火', '书灯'] : ['月契', '屋檐', '烟火'];
   const totals = [0, 0, 0];
   const slips = Array.from({ length: 5 + rank }, (_, i) => {
     const amount = 1 + Math.floor(rng() * (3 + rank));

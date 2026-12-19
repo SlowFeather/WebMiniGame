@@ -17,6 +17,7 @@ const modeNames: Record<Kind, string> = {
   maze: '星光迷宫',
   weave: '拨动织网',
   knot: '解开结',
+  unwind: '回旋潮盘',
   breath: '潮汐节拍',
   table: '盛住星雨',
   island: '折纸岛',
@@ -39,7 +40,7 @@ const dimensionNames: Record<number, string> = {
   4: '四维投影'
 };
 
-function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'houses' | 'room'>) {
+function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'houses' | 'room' | 'wheel'>) {
   const rank = page.challenge;
   switch (page.mode) {
     case 'current': return `穿过 ${22 + rank * 9} 道渐次合拢的潮门`;
@@ -48,6 +49,7 @@ function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'house
     case 'maze': return `${9 + rank * 2}×${9 + rank * 2} 格迷宫，星光目标最多 ${Math.min(5, rank - 1)} 颗`;
     case 'weave': return `${rank <= 2 ? 3 : rank <= 4 ? 4 : 5}×${rank <= 2 ? 3 : rank <= 4 ? 4 : 5} 格织网`;
     case 'knot': return `${2 + rank} 个连续解结环`;
+    case 'unwind': return `${page.wheel?.gaps.length ?? 3 + Math.floor(rank / 3)} 圈会转动的潮道，借桥换轨，解开星结`;
     case 'breath': return `听见 ${4 + rank * 2} 次雨钟回声，拍子会逐渐移位`;
     case 'table': return `${6 + rank * 3} 片星屑依次落入碗中`;
     case 'island': return `${4 + Math.floor(rank / 2)}×${4 + Math.floor(rank / 2)} 格折纸岛`;
@@ -86,7 +88,11 @@ export function progressionFor(page: StoryPage, index: number, sequence: readonl
     additions.push(`故事视野展开：${dimensionNames[worldDimension]}`);
   if (page.quest) additions.push(`连续任务：${page.quest.step}/${page.quest.count} · ${page.quest.title}`);
   if (page.houses) additions.push(`自由探索：${page.houses.length} 扇门，顺序由玩家决定`);
-  if (page.address) additions.push(`支线回访：完成后返回 ${page.address.street}`);
+  const address = page.address;
+  if (address) {
+    const street = sequence.find(entry => entry.id === address.street);
+    if (street) additions.push(`支线回访：完成后返回「${street.title}」`);
+  }
   if (page.source) additions.push('记忆映射：把已发生的晴雨带入本关');
   return {
     label: `${modeNames[page.mode]} · ${dimensionNames[dimension(page.mode)]}`,

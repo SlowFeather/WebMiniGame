@@ -46,7 +46,15 @@ npm run -s story -- --op schema
 
 雨钟关卡在 `game.observe.map.rhythm` 公布确定性曲谱：`beats` 中每拍包含 `period`、目标 `phase` 和 `pitch`，`tolerance` 是命中窗口。曲谱按节点种子生成并循环，首次点击只启动演奏；CLI 自动玩家按公开曲谱敲击。三维章节中，交互板内保留解谜手势，板外拖动调整水平环视。
 
-`game.levels` 返回全部关卡目录。每项包含章节、玩法、维度、难度、当前/已到达状态，以及 `progression.additions` 的本关新增内容。`game.level.select` 可从设置或 AI 选择任意节点进入验收预览，未解锁节点也可以直接进入；可用 `decisions` 指定此前章节的 0/1 分支。预览不写入正式存档，结束时调用 `game.level.exit`，即可恢复进入前的存档和路线。
+`thread-4` 的 `unwind` 是回旋潮盘。通过 `page.patch`、`page.insert` 或 `test.start.override` 的 `wheel` 编排盘面，示例见 `src/life/director.json`。`sectors` 为每圈格数（8 至 16），每圈从正下方逆时针编号，内圈起算，格号为 `圈号 * sectors + 格序`。`gaps[r]` 列出第 r 圈中通往下一格的断口，`bridges[r]` 指向同格序的相邻外圈；两者都用圈内格序。`knots`、外圈 `exit` 用格号。初始格 0、星结和出口不得占桥头。无自定义布局时按难度生成。`game.observe.map.wheel` 还返回 `arcs`（能否前进）、`across`（桥对面格号或 -1）、`step`（每格弧度）。`stage.cell` 是当前格，`stage.lit` 按 `knots` 下标记录星结位掩码。用 `input.turn` 旋转，或 A/D 转一格；在桥上轻点或用 `action` 换轨。`npm run test:wheel` 验证真实触摸、键盘、休眠和自动通关。
+
+在三维棋盘上，`game.observe` 的 `stats.render.projection.tiles` 提供 `{cell,x,y}`，坐标相对视口归一化，随镜头变化。`inFrame` 检查各格中心是否在视口内；`traveler`、`clocktower`、`memoryTree` 表示对应模型已经挂入当前场景。`{"op":"cli.waitFor","path":"stats.render.projection.clocktower","value":true}` 等待观测值（默认 5000 ms），不推进固定步进时钟。`{"op":"cli.tapCell","cell":101}` 点击当前投影位置，沿用 `--touch` 或鼠标，再用 `game.step` 推进一帧检查结果；不同于直接传入 `input.tap`，它会走实际屏幕拾取。
+
+`game.levels` 默认返回全部关卡目录。每项包含章节、玩法、维度、难度、当前/已到达状态，以及 `progression.additions` 的本关新增内容。可按章节和之前的选择查询另一条路线，例如 `{"op":"game.levels","chapter":"campus","decisions":{"exam":1}}`。有分支的节点通过 `variant` 标明选择来源和选项。查询不更改当前路线；即使在预览中，`unlocked` 也只表示正式存档已到达的节点。
+
+`game.story` 和 `game.pacing` 默认跟随当前路线，也接受 `decisions`，例如 `{"op":"game.story","decisions":{"exam":1}}`。分支会改变故事标题、旁白、玩法、难度与设计时长，`activeMs` 仍是原节点的实测时间，不按假设路线改写。
+
+左上角设置的「全部关卡」中可切换章节、展开分支选项并进入任意节点。AI 使用 `game.level.select`，同样可以通过 `decisions` 指定此前章节的 0/1 分支。预览不写入正式存档，结束时调用 `game.level.exit`，即可恢复进入前的存档和路线。跳过最后一个可玩节点会进入结尾并保留实际盘面；结尾状态下的 `endingSkipped` 表示是否未解完最后一关。
 
 在游戏设置中导出一份真人游玩存档后，可运行 `npm run -s pace:audit -- aftertide-save.json`，输出相对 22 小时目标的已测活跃时长、章节分布和有计时的节点数。`simulatedMsFromTicks` 单独列出游戏时钟，不能作为真人时长；`game.pacing.expected`/`npm run pace:plan` 是设计预期，也不能替代真人时长。活跃时间从游戏打开或继续后开始，只统计前台未暂停时间，因此静止解谜时的思考时间也会计入；切到后台、打开设置暂停或到达结尾时停止。活跃游玩每 30 秒自动存档。仍需真实玩家测试来校准 22 小时目标。
 

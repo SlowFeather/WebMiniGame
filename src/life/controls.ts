@@ -98,7 +98,7 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
       e.clientY >= top && e.clientY <= top + size;
     pointer = { id: e.pointerId, stick, x, y, lastX: x, start: game.round.tick,
       moved: false, orbit: !stick && !onBoard && game.canOrbit };
-    if (!stick && onBoard && game.page.mode === 'knot') pointer.bearing = bearing(e);
+    if (!stick && onBoard && (game.page.mode === 'knot' || game.page.mode === 'unwind')) pointer.bearing = bearing(e);
     app.setPointerCapture(e.pointerId);
     if (stick) direct(e);
   });

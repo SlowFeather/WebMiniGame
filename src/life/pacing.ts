@@ -5,7 +5,7 @@ export const choiceMs = 220 * 1000;
 
 // Deliberate human-facing design estimates, separate from fixed-step simulation time.
 const baseSeconds: Record<StoryPage['mode'], number> = {
-  current: 45, undertow: 55, shoal: 120, maze: 180, weave: 150, knot: 120, breath: 90,
+  current: 45, undertow: 55, shoal: 120, maze: 180, weave: 150, knot: 120, unwind: 150, breath: 90,
   table: 120, island: 180, prism: 180, carry: 180, ledger: 150, crossing: 180,
   loom: 150, album: 180, score: 150, mirror: 150, street: 240, calendar: 180
 };
@@ -19,8 +19,8 @@ export function expectedPacing(chapters: readonly Chapter[], pages: readonly Sto
     id: page.id, title: page.title, chapter: chapters[page.chapter].id,
     expectedMs: expectedPageMs(page)
   }));
-  const chapterRows = chapters.map((chapter, index) => {
-    const active = durations.filter(page => pages.find(entry => entry.id === page.id)!.chapter === index);
+  const chapterRows = chapters.map(chapter => {
+    const active = durations.filter(page => page.chapter === chapter.id);
     const choice = chapter.choice ? choiceMs : 0;
     return {
       id: chapter.id, title: chapter.title, age: chapter.age, pages: active.length,

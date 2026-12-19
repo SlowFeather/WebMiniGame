@@ -25,7 +25,8 @@ test('life capabilities describe the playable dimensions and AI-safe features', 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.story.dimensions, [1, 2, 3, 4]);
   assert.equal(result.data.story.pages, pages.length);
-  assert.equal(result.data.story.modes.length, 19);
+  assert.equal(result.data.story.modes.length, 20);
+  assert.ok(result.data.story.modes.includes('unwind'));
   assert.deepEqual([...new Set(result.data.story.dimensionArc.map(entry => entry.dimension))], [1, 2, 3, 4]);
   assert.ok(result.data.story.dimensionArc.every((entry, i, arc) => !i || entry.dimension >= arc[i - 1].dimension));
   assert.equal(result.data.features.automaticSave, true);
@@ -59,6 +60,30 @@ test('the opening identifies the one-dimensional avatar and the distant moon bey
         assert.doesNotMatch(page.alternate.line, forbidden, page.id);
       }
     }
+  }
+});
+
+test('the paper island, moon contract and white harbour persist across choices, stops and puzzle labels', () => {
+  const game = new Journey(true);
+  const literal = /子宫|精子|卵子|胚胎|小学|高中|高考|大学|学校|老师|考场|准考证|答题卡|家长会|学费|房贷|还贷|贷款|房租|工资|工位|结婚|婚礼|诊所|病房|护士|墓碑|墓园/;
+  const motifs = { school: '纸岛', debt: '月契', work: '造窗', autumn: '白港', stone: '无字' };
+  for (const option of [0, 1]) {
+    const branches = {};
+    for (const chapter of chapters) {
+      const scenes = [];
+      for (const page of chapter.pages) {
+        game.selectLevel(page.id, branches);
+        const { text, map, progression } = game.execute({ op: 'game.observe' }).data;
+        const surface = JSON.stringify([chapter.age, chapter.title, chapter.choice, game.page.title,
+          game.page.quest?.title, text, map.town?.stops, map.houses, map.book?.names, map.week?.names, progression]);
+        assert.doesNotMatch(surface, literal, page.id);
+        if (page.address) assert.doesNotMatch(surface, /返回 [a-z]/, page.id);
+        scenes.push(surface);
+      }
+      if (motifs[chapter.id]) assert.ok(scenes.join('').includes(motifs[chapter.id]), chapter.id);
+      if (chapter.choice) branches[chapter.id] = option;
+    }
+    game.endPreview();
   }
 });
 
@@ -145,6 +170,64 @@ test('every story node exposes progressive content and can be selected without t
   assert.equal(game.execute({ op: 'game.observe' }).data.progression.dimension, 4);
   assert.equal(game.execute({ op: 'game.level.exit' }).ok, true);
   assert.deepEqual(game.export(), before);
+});
+
+test('chapter filters preview either route for every branched level without unlocking preview checkpoints', () => {
+  const game = new Journey(true);
+  const initial = game.export();
+  const variants = new Set();
+  for (const chapter of chapters) {
+    const defaults = game.execute({ op: 'game.levels', chapter: chapter.id }).data;
+    assert.deepEqual(defaults.map(row => row.id), chapter.pages.map(page => page.id));
+    for (const base of chapter.pages.filter(page => page.alternate)) for (const option of [0, 1]) {
+      const decisions = { [base.alternate.chapter]: option };
+      const request = { op: 'game.levels', chapter: chapter.id, decisions };
+      const entry = game.execute(request).data.find(row => row.id === base.id);
+      assert.deepEqual(entry.variant, { chapter: base.alternate.chapter, option });
+      assert.equal(entry.title, (option ? base.alternate : base).title);
+      const selected = game.execute({ op: 'game.level.select', id: entry.id, decisions }).data;
+      assert.equal(selected.title, entry.title);
+      assert.equal(selected.stage.mode, entry.mode);
+      const current = game.execute(request).data;
+      assert.deepEqual(current.filter(row => row.preview).map(row => row.id), [entry.id]);
+      assert.ok(current.every(row => !row.unlocked));
+      assert.ok(game.execute({ op: 'game.level.exit' }).ok);
+      variants.add(`${entry.id}:${option}`);
+    }
+  }
+  assert.equal(variants.size, 2 * pages.filter(p => p.alternate).length);
+  assert.equal(game.execute({ op: 'game.levels', chapter: 'nowhere' }).ok, false);
+  assert.equal(game.execute({ op: 'game.levels', chapter: 'tide', decisions: { exam: 1 } }).ok, false);
+  assert.deepEqual(game.export(), initial);
+});
+
+test('story, level catalog and pacing resolve the same branch without changing the save', () => {
+  const game = new Journey(true);
+  const before = game.export();
+  const decisions = Object.fromEntries(chapters.filter(c => c.choice).map(c => [c.id, 1]));
+  const route = pages.map(page => resolvePage(page, decisions));
+  const design = expectedPacing(chapters, route);
+  const story = game.execute({ op: 'game.story', decisions }).data.flatMap(c => c.pages);
+  const catalog = game.execute({ op: 'game.levels', decisions }).data;
+  const pacing = game.execute({ op: 'game.pacing', decisions }).data;
+  assert.equal(pacing.expected.totalMs, design.totalMs);
+  for (const [index, page] of route.entries()) {
+    const entry = catalog[index], scene = story[index], duration = pacing.pages[index];
+    assert.equal(scene.title, page.title);
+    assert.equal(scene.line, page.line);
+    for (const key of ['id', 'title', 'mode', 'challenge', 'dimension', 'storyDimension'])
+      assert.equal(scene[key], entry[key], `${page.id}.${key}`);
+    assert.equal(duration.title, entry.title);
+    assert.equal(duration.expectedMs, design.pages[index].expectedMs);
+    assert.deepEqual(duration.progression, scene.progression);
+  }
+  for (const op of ['game.story', 'game.pacing'])
+    assert.equal(game.execute({ op, decisions: { tide: 1 } }).ok, false);
+  assert.deepEqual(game.export(), before);
+  const branch = pages.find(p => p.alternate);
+  game.selectLevel(branch.id, { [branch.alternate.chapter]: 1 });
+  assert.equal(game.story()[branch.chapter].pages[branch.part].title, branch.alternate.title);
+  assert.equal(game.pacing().pages.find(p => p.id === branch.id).title, branch.alternate.title);
 });
 
 test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {
@@ -463,6 +546,65 @@ test('thread networks can be solved from visible ends at all eight ranks without
   }
 });
 
+test('tide wheel stops at broken rails, keeps bridge motion across saves and requires every knot', () => {
+  const game = new Journey(true);
+  while (game.page.id !== 'thread-4') {
+    game.skipCurrent();
+    game.execute({ op: 'game.step', frames: transitionTicks });
+  }
+  const { wheel } = game.round.map;
+  const step = input => game.execute({ op: 'game.step', frames: 1, input }).data.stage;
+  assert.equal(step({ turn: Math.PI }).cell, 5);
+  assert.equal(step({ action: true }).cell, 5);
+  assert.equal(step({ turn: -2 * wheel.step }).cell, 3);
+  assert.equal(step({ action: true }).cell, 15);
+  const save = game.export();
+  const restored = new Journey(true);
+  restored.import(save);
+  assert.deepEqual(restored.round.stage, game.round.stage);
+  assert.ok(restored.round.stage.hop > 0);
+  for (const invalid of [{ lit: 16 }, { cell: 48 }, { hop: -10 }]) {
+    const corrupt = structuredClone(save);
+    Object.assign(corrupt.slots['thread-4'].stage, invalid);
+    assert.equal(restored.execute({ op: 'save.import', save: corrupt }).ok, false);
+  }
+  const legacy = structuredClone(save);
+  legacy.revisions['thread-4'] = 'knot:3:0';
+  legacy.slots['thread-4'].stage = { mode: 'knot', turn: 1, rings: 1, tension: 0.4 };
+  const migrated = new Journey(true);
+  migrated.import(legacy);
+  assert.equal(migrated.page.id, 'thread-4');
+  assert.equal(migrated.round.stage.cell, 0);
+  assert.equal(migrated.phase, 'ready');
+  assert.deepEqual(migrated.export().slots['thread-2'], save.slots['thread-2']);
+
+  const commands = agent(restored.execute({ op: 'game.observe' }).data);
+  for (const command of commands) {
+    const result = restored.execute(command);
+    assert.deepEqual(result, game.execute(command));
+    if (result.data.stage.lit !== 15) assert.equal(result.data.transition, 0);
+  }
+  assert.equal(restored.round.stage.lit, 15);
+  assert.equal(restored.round.stage.cell, wheel.exit);
+  assert.deepEqual(restored.dimensionShift, { from: 2, to: 3, progress: 0 });
+});
+
+test('wheel drafts reject unreachable tracks and shared bridge landings; all ranks have a playable default', () => {
+  const game = new Journey(true);
+  const preview = wheel => game.execute({ op: 'test.start', id: 'thread-4', override: { wheel } });
+  const authored = pages.find(p => p.id === 'thread-4').wheel;
+  assert.equal(preview({ ...authored, bridges: [[], [], []] }).ok, false);
+  assert.equal(preview({ ...authored, bridges: [[1], [1], [2]] }).ok, false);
+  assert.equal(preview({ ...authored, exit: 1 }).ok, false);
+  assert.equal(game.preview, false);
+  for (let challenge = 1; challenge <= 8; challenge++) {
+    assert.ok(game.execute({ op: 'test.start', id: 'thread-2', override: { mode: 'unwind', challenge } }).ok);
+    for (const command of agent(game.execute({ op: 'game.observe' }).data)) assert.ok(game.execute(command).ok);
+    assert.equal(game.fraction, 1, `rank ${challenge}`);
+    assert.ok(game.travelling);
+  }
+});
+
 test('a player using observations and ordinary input can reach the end, and reload previous choices', () => {
   const game = new Journey(true);
   const rows = walk(game, 1);
@@ -470,6 +612,7 @@ test('a player using observations and ordinary input can reach the end, and relo
   assert.deepEqual(rows.map(r => r.id), pages.map(p => p.id));
   assert.equal(game.phase, 'ending');
   assert.equal(Object.keys(game.decisions).length, chapters.filter(c => c.choice).length);
+  assert.equal(game.state().endingSkipped, false);
   const copy = new Journey(true);
   copy.import(game.export());
   assert.equal(copy.phase, 'ending');
@@ -592,6 +735,19 @@ test('skip advances through the standard transition, resumes a paused menu and r
   assert.equal(campaign.phase, 'ending');
   assert.equal(new Set(visited).size, pages.length);
   assert.equal(Object.keys(campaign.decisions).length, chapters.filter(c => c.choice).length);
+  const copy = new Journey(true);
+  copy.import(campaign.export());
+  assert.equal(copy.phase, 'ending');
+  assert.equal(copy.state().endingSkipped, true);
+  assert.ok(copy.available('tide-1'));
+  copy.restart();
+  copy.execute({ op: 'game.step', input: { tap: 4 }, frames: 1 });
+  copy.skipCurrent();
+  copy.execute({ op: 'game.step', frames: transitionTicks });
+  copy.import(copy.export());
+  assert.equal(copy.state().endingSkipped, true);
+  assert.equal(copy.round.stage.at, 4);
+  assert.equal(copy.round.tick, 1);
   assert.ok(Object.values(campaign.decisions).every(choice => choice === 0));
 
   const rejected = campaign.execute({ op: 'game.skip' });

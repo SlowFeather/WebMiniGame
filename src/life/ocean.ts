@@ -1,6 +1,7 @@
 import { Paint, cream, dot, drop, fill, glow, ink, linear, paintValley, ring, rose, sea, spark, stroke, sun } from './art';
 import { TAU, angle, clamp, core, dishAt, lane, random, rhythmBeat, rowTick, twist, type Round } from './levels';
 import { paintRoom } from './room-art';
+import { paintWheel } from './tidewheel-art';
 import { Journey } from './journey';
 import { balances } from './household';
 import { spoolNeighbor, traceThread } from './loom';
@@ -179,6 +180,7 @@ function board(c: Paint, size: number, r: Round, t: number, assist: boolean) {
   const x = (i: number) => (i % n + 0.5) * cell - d;
   const y = (i: number) => (Math.floor(i / n) + 0.5) * cell - d;
   if (s.mode === 'carry') return paintRoom(c, size, l.room!, s);
+  if (s.mode === 'unwind') return paintWheel(c, size, l.wheel!, s, r.hurt, r.glow);
   if (s.mode === 'street') return paintStreet(c, size, l.houses!, s);
   if (s.mode === 'calendar') return paintWeek(c, size, l.week!, s, assist);
   if (s.mode === 'score') return paintScore(c, size, l.sheet!, s, assist);

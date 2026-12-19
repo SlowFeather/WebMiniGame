@@ -105,6 +105,38 @@ function shoal({ map, stage: s, tick, cooldown }) {
   const [x, y] = [goal.x - s.x, goal.y - s.y].map(n => n / Math.max(0.001, gap(goal)));
   return { x, y, action: !cooldown && hazards.length > 0 && risk(hazards[0]) < 0.07 };
 }
+
+function unwind(wheel, state) {
+  const { sectors: n, arcs, across, knots, exit } = wheel;
+  const queue = [{ cell: state.cell, lit: state.lit, parent: -1 }];
+  const visited = new Set([state.lit * arcs.length + state.cell]);
+  for (let k = 0; k < queue.length; k++) {
+    const { cell, lit } = queue[k];
+    if (cell === exit && lit === (1 << knots.length) - 1) {
+      const inputs = [];
+      for (let i = k; i > 0; i = queue[i].parent) {
+        const { turn } = queue[i];
+        inputs.push(turn ? { turn: turn * wheel.step } : { action: true });
+      }
+      inputs.reverse();
+      if (inputs[0]?.turn) inputs[0].turn -= state.offset * wheel.step;
+      return inputs;
+    }
+    const base = cell - cell % n;
+    for (const turn of [-1, 0, 1]) {
+      const next = turn ? base + (cell + turn + n) % n : across[cell];
+      if (next < 0 || turn && !arcs[turn > 0 ? cell : next]) continue;
+      const knot = knots.indexOf(next);
+      const mask = knot < 0 ? lit : lit | 1 << knot;
+      const key = mask * arcs.length + next;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      queue.push({ cell: next, lit: mask, parent: k, turn });
+    }
+  }
+  throw Error('No route out of the tide wheel');
+}
+
 function agent(state, sokoban) {
   const { stage: s, map: m, tick } = state;
   const moves = [];
@@ -196,6 +228,7 @@ function agent(state, sokoban) {
     case 'maze': maze(m, s).forEach(tap); break;
     case 'island': island(m, s).forEach(tap); break;
     case 'weave': weave(m, s).forEach(tap); break;
+    case 'unwind': unwind(m.wheel, s).forEach(input => push(input)); break;
     case 'shoal': push(shoal(state), 4); break;
     case 'undertow': {
       const gate = m.course.rows[s.row];

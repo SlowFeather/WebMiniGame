@@ -7,6 +7,7 @@ import { loomSchema, makeLoom, rotateThread, traceThread } from './loom';
 import { album, albumSchema, arrange } from './album';
 import { compose, drift, mirrors, mirrorSchema, scoreSchema, sums } from './recording';
 import { agenda, calendarSchema, weekOf } from './calendar';
+import { escaped, makeWheel, roll, unwindSchema } from './tidewheel';
 
 export const TAU = Math.PI * 2;
 export const clamp = (x: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, x));
@@ -28,7 +29,7 @@ const cell = z.strictObject({ x: number, y: number, vx: number, vy: number, size
 const grid = { at: counter, path: indices };
 
 export const stageSchema = z.discriminatedUnion('mode', [
-  carrySchema, ledgerSchema, crossingSchema, loomSchema, albumSchema, scoreSchema, mirrorSchema, calendarSchema,
+  carrySchema, ledgerSchema, crossingSchema, loomSchema, albumSchema, scoreSchema, mirrorSchema, calendarSchema, unwindSchema,
   z.strictObject({ mode: z.literal('street'), at: z.int().min(0).max(5),
     done: z.array(z.int().min(0).max(5)).max(6) }),
   z.strictObject({ mode: z.literal('current'), x: number, row: counter, stars: counter }),
@@ -136,6 +137,7 @@ export function level(page: StoryPage, seed: number) {
   const loom = mode === 'loom' ? makeLoom(seed, rank) : undefined;
   const sheet = mode === 'score' ? compose(rank, rng) : undefined;
   const week = mode === 'calendar' ? weekOf(page.chapter, rank, rng) : undefined;
+  const wheel = mode === 'unwind' ? makeWheel(rank, page.wheel) : undefined;
   const pair = mode === 'mirror' ? mirrors(seed, rank) : undefined;
   const width = houses && mode === 'street' ? 3 : board?.width ?? loom?.width ?? sheet?.width ?? pair?.width ?? week?.width ?? (rank <= 2 ? 3 : rank <= 4 ? 4 : 5);
   const course = mode === 'current' ? tide(seed, rank) : mode === 'undertow' ? undertow(seed, rank) : undefined;
@@ -150,7 +152,7 @@ export function level(page: StoryPage, seed: number) {
   const targets = Array.from({ length: 4 + rank * 2 }, (_, i) => prismOrder[i % prismOrder.length]);
   const dishes = Array.from({ length: 6 + rank * 3 }, () => Math.floor(rng() * 3));
   const rhythm = makeRhythm(seed, rank);
-  return { seed, rank, mode, board, width, course, turns, targets, dishes, room, book, town, loom, memory, sheet, pair, houses, week, rhythm,
+  return { seed, rank, mode, board, width, course, turns, targets, dishes, room, book, town, loom, memory, sheet, pair, houses, week, rhythm, wheel,
     quota: 9 + rank * 4, interval: 152 - rank * 10, period: rhythm.beats[0].period };
 }
 export type Level = ReturnType<typeof level>;
@@ -215,6 +217,7 @@ export function newStage(l: Level): Stage {
     case 'island': return { mode, at: board!.root, path: [board!.root] };
     case 'maze': return { mode, at: board!.root, path: [board!.root], lights: [...board!.lights] };
     case 'knot': return { mode, turn: 0, rings: 0, tension: 0 };
+    case 'unwind': return { mode, cell: 0, lit: 0, offset: 0, coast: 0, hop: 0 };
     case 'breath': return { mode, beats: 0, last: -1, streak: 0 };
     case 'weave': {
       let bits = 0;
@@ -249,6 +252,8 @@ export function progress(l: Level, s: Stage) {
     case 'maze': return (l.board!.lights.length - s.lights.length) / (l.board!.lights.length + 1);
     case 'island': return (s.path.length - 1) / (l.board!.walls.filter(w => !w).length - 1);
     case 'knot': return s.rings / l.turns.length;
+    case 'unwind': return escaped(l.wheel!, s) ? 1 :
+      l.wheel!.knots.filter((_, i) => s.lit & 1 << i).length / (l.wheel!.knots.length + 1);
     case 'weave': return 1 - (s.bits.toString(2).split('1').length - 1) / (l.width * l.width);
     case 'breath': return s.beats / l.rhythm.beats.length;
     case 'table': return s.meals / l.dishes.length;
@@ -292,7 +297,7 @@ export class Round {
     this.cooldown = 235;
     this.sound('pulse');
   }
-  private move(dir: number, action: boolean, tap?: number) {
+  private move(dir: number, action: boolean, tap?: number, turn = 0) {
     const s = this.stage, l = this.map;
     if (s.mode === 'album') {
       const result = arrange(l.memory!, s, dir, action, tap);
@@ -314,6 +319,15 @@ export class Round {
         return s.allocations.length === book.slips.length;
       } else if (dir >= 0) { s.focus = (s.focus + (dir === 0 ? 1 : 2)) % 3; this.sound('step'); }
       return false;
+    }
+    if (s.mode === 'unwind') {
+      const wheel = l.wheel!;
+      const spin = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+      const cue = roll(wheel, s, turn || (spin ? (spin - s.offset) * wheel.step : 0), action || dir === 1 || dir === 3);
+      if (cue === 'take') this.take();
+      else if (cue === 'miss') this.miss(false);
+      else if (cue && cue !== 'clear') this.sound(cue);
+      return cue === 'clear';
     }
     if (!('at' in s)) return false;
     if (s.mode === 'street') {
@@ -549,7 +563,7 @@ export class Round {
         const moved = dir !== -1 && (!this.repeat || this.lastDirection !== dir);
         this.lastDirection = dir;
         if (moved) this.repeat = l.mode === 'maze' ? 8 : 15;
-        return this.move(moved ? dir : -1, action, tap);
+        return this.move(moved ? dir : -1, action, tap, input.turn);
       }
     }
   }
