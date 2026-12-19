@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { baseOrder, chapters, dimension, pages, pageSchema, resolvePage, type StoryPage } from './story';
+import { expectedPageMs, expectedPacing } from './pacing';
+import { progressionFor } from './progression';
 import { type Cue, type Input, level, neutral, progress, Round, stageSchema } from './levels';
 import { balances, fitsRoom } from './household';
 import { fitsLoom } from './loom';
@@ -51,6 +53,9 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('game.restart') }),
   z.strictObject({ op: z.literal('game.skip') }),
   z.strictObject({ op: z.literal('game.choose'), option: z.union([z.literal(0), z.literal(1)]) }),
+  z.strictObject({ op: z.literal('game.levels') }),
+  z.strictObject({ op: z.literal('game.level.select'), id: z.string(), decisions: choices.optional() }),
+  z.strictObject({ op: z.literal('game.level.exit') }),
   z.strictObject({ op: z.literal('game.settings'), patch: options.partial() }),
   z.strictObject({ op: z.literal('save.list') }),
   z.strictObject({ op: z.literal('save.return') }),
@@ -400,11 +405,58 @@ export class Journey {
     this.activity();
     this.transit(false);
   }
+  private previewAt(id: string, decisions: Slot['choices'] = {}, override?: Partial<StoryPage>) {
+    const i = pages.findIndex(p => p.id === id);
+    if (i < 0) throw Error('Unknown story page');
+    if (override?.mode === 'street' && !pages[i].houses) throw Error('Street previews require houses');
+    if (!validDecisions(pages[i], decisions)) throw Error('Preview needs an earlier choice');
+    if (!this.preview) {
+      this.persist();
+      this.original = structuredClone(this.save);
+    }
+    const original = this.original!;
+    this.save = {
+      ...structuredClone(original),
+      slots: {}, memories: {}, bookmark: undefined, pageMs: {},
+      settings: { ...original.settings }, current: i, unlocked: i, elapsed: 0, failures: 0
+    };
+    this.branch = { ...decisions };
+    const address = pages[i].address;
+    if (address) {
+      const hub = pages[positions.get(address.street)!];
+      this.save.slots[hub.id] = blank(hub, this.branch);
+    }
+    this.load(i, true, { ...resolvePage(pages[i], decisions), ...override });
+  }
   endPreview() {
     if (!this.original) throw Error('No preview active');
     this.save = this.original;
     this.original = undefined;
     this.load(this.current);
+  }
+  selectLevel(id: string, decisions?: Slot['choices']) {
+    const i = pages.findIndex(page => page.id === id);
+    if (i < 0) throw Error('Unknown story page');
+    const allowed = new Set(chapters.slice(0, pages[i].chapter).filter(chapter => chapter.choice).map(chapter => chapter.id));
+    const supplied = decisions ? Object.keys(decisions) : [];
+    if (supplied.some(key => !allowed.has(key))) throw Error('Preview needs an earlier choice');
+    const branch = Object.fromEntries(Array.from(allowed, key => [key, decisions?.[key] ?? this.branch[key] ?? 0]));
+    this.previewAt(id, branch);
+  }
+  levels() {
+    const sequence = pages.map(page => resolvePage(page, this.branch));
+    return pages.map((base, i) => {
+      const page = sequence[i];
+      return {
+        id: base.id, title: page.title, chapter: chapters[base.chapter].id,
+        chapterIndex: base.chapter, chapterTitle: chapters[base.chapter].title, age: chapters[base.chapter].age,
+        part: base.part, mode: page.mode, dimension: dimension(page.mode), challenge: page.challenge,
+        progression: progressionFor(page, i, sequence),
+        unlocked: this.preview ? i <= this.save.unlocked : i <= this.unlocked && this.available(base.id),
+        current: !this.preview && i === this.current,
+        preview: this.preview && i === this.current
+      };
+    });
   }
   pause(value: boolean) {
     if (value) this.sample(false);
@@ -533,13 +585,26 @@ export class Journey {
   }
   state() {
     const r = this.round;
+    const sequence = pages.map(page => resolvePage(page, this.branch));
+    const pageIndex = this.current;
     return { id: this.page.id, title: this.page.title, chapter: this.chapter.title, dimension: dimension(this.page.mode),
       phase: this.phase, paused: this.paused, preview: this.preview, transition: this.transition, tick: r.tick, elapsed: this.elapsed,
       activeMs: this.activeMs, bookmark: this.bookmark, quest: this.page.quest && { ...this.page.quest },
       address: this.page.address && { ...this.page.address },
       health: r.health, shield: r.shield, cooldown: r.cooldown, progress: this.fraction,
       unlocked: this.unlocked, failures: this.save.failures, choices: this.decisions,
-      choice: this.phase === 'choice' ? this.page.choice : undefined, stage: structuredClone(r.stage) };
+      choice: this.phase === 'choice' ? this.page.choice : undefined,
+      progression: progressionFor(this.page, pageIndex, sequence), stage: structuredClone(r.stage) };
+  }
+  story() {
+    const sequence = pages.map(page => resolvePage(page, this.branch));
+    return structuredClone(chapters).map(chapter => ({
+      ...chapter,
+      pages: chapter.pages.map(page => {
+        const index = positions.get(page.id)!;
+        return { ...page, progression: progressionFor(sequence[index], index, sequence) };
+      })
+    }));
   }
   pacing() {
     const pageMs = { ...this.save.pageMs };
@@ -548,8 +613,12 @@ export class Journey {
       const delta = Math.max(0, Math.min(now, this.activeUntil) - this.lastSample);
       pageMs[this.samplePageId] = (pageMs[this.samplePageId] ?? 0) + delta;
     }
+    const design = expectedPacing(chapters, pages);
+    const sequence = pages.map(page => resolvePage(page, this.branch));
     const durations = pages.map(page => ({
-      id: page.id, title: page.title, chapter: chapters[page.chapter].id, activeMs: pageMs[page.id] ?? 0
+      id: page.id, title: page.title, chapter: chapters[page.chapter].id,
+      expectedMs: expectedPageMs(page), activeMs: pageMs[page.id] ?? 0,
+      progression: progressionFor(sequence[positions.get(page.id)!], positions.get(page.id)!, sequence)
     }));
     return {
       source: this.driver ? 'fixed-step-driver' : 'active-player-clock',
@@ -561,9 +630,12 @@ export class Journey {
         return {
           id: chapter.id, title: chapter.title, age: chapter.age, pages: entries.length,
           trackedPages: entries.filter(page => page.activeMs > 0).length,
+          expectedMs: design.chapters[i].expectedMs,
           activeMs: entries.reduce((sum, page) => sum + page.activeMs, 0)
         };
       }),
+      expected: { targetMs: design.targetMs, targetHours: design.targetHours,
+        totalMs: design.totalMs, totalHours: design.totalHours, targetDeltaMs: design.targetDeltaMs },
       pages: durations
     };
   }
@@ -578,19 +650,21 @@ export class Journey {
           commands: api.options.map(a => a.shape.op.value),
           schema: z.toJSONSchema(api, { reused: 'ref', io: 'input' }),
           story: {
-            chapters: chapters.length, pages: pages.length,
+            chapters: chapters.length, pages: pages.length, levels: pages.length,
             choices: chapters.filter(chapter => chapter.choice).map(chapter => chapter.id),
-            dimensions: [1, 2, 3, 4],
+            dimensions: [1, 2, 3, 4], progression: true,
             modes: Array.from(new Set(pages.map(page => page.mode)))
           },
           features: {
             automaticSave: true, checkpoints: true, branching: true,
-            levelPreview: this.driver, skipCurrent: true, pacingTelemetry: true,
+            levelPreview: true, levelSelection: true, levelProgression: true,
+            skipCurrent: true, pacingTelemetry: true, pacingPlan: true,
             touchAndKeyboard: true
           }
         } };
         case 'game.pacing': return { ok: true, data: this.pacing() };
-        case 'game.story': return { ok: true, data: structuredClone(chapters) };
+        case 'game.story': return { ok: true, data: this.story() };
+        case 'game.levels': return { ok: true, data: this.levels() };
         case 'game.memories': return { ok: true, data: this.memories() };
         case 'game.letters': return { ok: true, data: this.letters };
         case 'game.observe': return { ok: true, data: { ...this.state(), map: structuredClone(this.round.map),
@@ -607,6 +681,8 @@ export class Journey {
         case 'game.restart': this.restart(); break;
         case 'game.skip': this.skipCurrent(); break;
         case 'game.choose': this.choose(cmd.option); break;
+        case 'game.level.select': this.selectLevel(cmd.id, cmd.decisions); break;
+        case 'game.level.exit': this.endPreview(); break;
         case 'game.settings': this.configure(cmd.patch); break;
         case 'save.export': return { ok: true, data: this.export() };
         case 'save.list': return { ok: true, data: Object.values(this.save.slots).filter(s => !s.unvisited).map(({ id, tick, phase }) => ({ id, tick, phase })) };
@@ -616,24 +692,8 @@ export class Journey {
         case 'test.end': this.endPreview(); break;
         case 'test.start': {
           if (!this.driver) throw Error('Level previews require a driver session');
-          const i = pages.findIndex(p => p.id === cmd.id);
-          if (i < 0) throw Error('Unknown story page');
-          if (cmd.override?.mode === 'street' && !pages[i].houses) throw Error('Street previews require houses');
           const decisions = cmd.decisions ?? {};
-          if (!validDecisions(pages[i], decisions)) throw Error('Preview needs an earlier choice');
-          if (!this.preview) {
-            this.persist();
-            this.original = this.save;
-          }
-          this.save = { ...this.original!, slots: {}, memories: {}, bookmark: undefined,
-            settings: { ...this.original!.settings }, unlocked: i, elapsed: 0, failures: 0 };
-          this.branch = { ...decisions };
-          const address = pages[i].address;
-          if (address) {
-            const hub = pages[positions.get(address.street)!];
-            this.save.slots[hub.id] = blank(hub, this.branch);
-          }
-          this.load(i, true, { ...resolvePage(pages[i], decisions), ...cmd.override });
+          this.previewAt(cmd.id, decisions, cmd.override);
           break;
         }
       }

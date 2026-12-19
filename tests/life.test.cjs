@@ -5,6 +5,7 @@ const path = require('node:path');
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
 const { Journey, transitionTicks } = require('../src/life/journey');
 const { pages, chapters } = require('../src/life/story');
+const { expectedPacing, targetMs: designTargetMs } = require('../src/life/pacing');
 const { agent, walk } = require('../tools/life-agent.cjs');
 const { auditPacing, targetMs } = require('../tools/pacing-audit.cjs');
 
@@ -26,6 +27,43 @@ test('life capabilities describe the playable dimensions and AI-safe features', 
   assert.equal(result.data.story.modes.length, 18);
   assert.equal(result.data.features.automaticSave, true);
   assert.equal(result.data.features.skipCurrent, true);
+  assert.equal(result.data.features.pacingPlan, true);
+});
+
+test('design pacing keeps the planned campaign near the 22 hour target without claiming player time', () => {
+  const design = expectedPacing(chapters, pages);
+  assert.equal(design.targetMs, designTargetMs);
+  assert.ok(Math.abs(design.targetDeltaMs) < 60 * 60 * 1000);
+  assert.equal(design.pages.length, pages.length);
+  assert.equal(design.chapters.length, chapters.length);
+  assert.equal(design.chapters.filter(row => row.choiceMs > 0).length, 6);
+});
+
+test('every story node exposes progressive content and can be selected without touching the save', () => {
+  const game = new Journey(false);
+  const before = game.export();
+  const catalog = game.execute({ op: 'game.levels' });
+  assert.equal(catalog.ok, true);
+  assert.equal(catalog.data.length, pages.length);
+  assert.ok(catalog.data.every(row => row.progression.additions.length > 0));
+  assert.equal(catalog.data.at(-1).dimension, 4);
+  const story = game.execute({ op: 'game.story' }).data;
+  assert.equal(story.flatMap(chapter => chapter.pages).length, pages.length);
+  assert.ok(story.every(chapter => chapter.pages.every(page => page.progression?.label)));
+  for (const entry of catalog.data) {
+    const selected = game.execute({ op: 'game.level.select', id: entry.id });
+    assert.equal(selected.ok, true, entry.id);
+    assert.equal(selected.data.id, entry.id);
+    assert.equal(game.preview, true);
+    assert.equal(game.execute({ op: 'game.level.exit' }).ok, true, entry.id);
+    assert.equal(game.preview, false);
+  }
+  assert.deepEqual(game.export(), before);
+  assert.equal(game.execute({ op: 'game.level.select', id: 'echo-4' }).ok, true);
+  assert.equal(game.execute({ op: 'save.export' }).ok, false);
+  assert.equal(game.execute({ op: 'game.observe' }).data.progression.dimension, 4);
+  assert.equal(game.execute({ op: 'game.level.exit' }).ok, true);
+  assert.deepEqual(game.export(), before);
 });
 
 test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {

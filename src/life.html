@@ -91,6 +91,14 @@ input[type=checkbox]:checked:before{left:17px}
 #slots article{border-bottom:1px solid #fff2c91a;padding:10px 0;font-size:14px}
 #slots article p{margin:4px 0;line-height:1.8}
 #slots article svg{width:16px;height:16px}
+#slots .level{display:block;text-align:left;padding:11px 9px}
+#slots .level + .level{border-top:1px solid #d5efed19}
+#slots .level .level-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#slots .level .level-title span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#slots .level .level-meta{display:block;margin-top:2px;color:#bed3d3;font-size:12px;line-height:1.5}
+#slots .level .level-add{display:block;margin-top:4px;color:#ffdda7;font-size:12px;line-height:1.55}
+#slots .level.current,#slots .level.preview{background:#f9d79c18}
+#slots .level.preview{outline:1px solid #ffda9988;outline-offset:-1px}
 #menu .bar{padding-bottom:var(--bottom)}
 .bar button{font-size:14px;padding:8px}
 .bar button svg{height:17px;width:17px}
@@ -173,6 +181,7 @@ input[type=checkbox]:checked:before{left:17px}
   <div><button class="row" id="skip"><i data-icon="chevron-right"></i>跳过当前关卡</button></div>
   <div class="row spread" id="tabs">
     <button id="checkpoints" aria-pressed="true">记忆节点</button>
+    <button id="levels" aria-pressed="false">全部关卡</button>
     <button id="memories" aria-pressed="false">记忆册</button>
     <small id="duration"></small>
   </div>

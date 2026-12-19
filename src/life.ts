@@ -92,15 +92,17 @@ game.onSave = data => {
 game.onCue = sound.cue;
 game.onStats = () => ({ frames, backend: three() ? world?.view.backend : 'canvas2d',
   render: three() && world ? world.view.getRenderStats() : null, sleeping: engine.getDebugInfo().sleeping });
-function drawSlots(album = false) {
+type SlotView = 'checkpoints' | 'levels' | 'memories';
+function drawSlots(view: SlotView = 'checkpoints') {
   const slots = el('slots');
   slots.replaceChildren();
   slots.scrollTop = 0;
-  el('checkpoints').setAttribute('aria-pressed', String(!album));
-  el('memories').setAttribute('aria-pressed', String(album));
+  el('checkpoints').setAttribute('aria-pressed', String(view === 'checkpoints'));
+  el('levels').setAttribute('aria-pressed', String(view === 'levels'));
+  el('memories').setAttribute('aria-pressed', String(view === 'memories'));
   el('save').hidden = game.preview;
   el<HTMLButtonElement>('skip').disabled = game.phase === 'ending' || game.travelling;
-  if (album) {
+  if (view === 'memories') {
     const entries = game.memories();
     const letters = game.letters;
     if (!entries.length && !letters.length) slots.textContent = '还没有收进来的记忆。';
@@ -122,6 +124,61 @@ function drawSlots(album = false) {
         item.append(heading, p); slots.append(item);
       });
     }
+    return;
+  }
+  if (view === 'levels') {
+    if (game.preview) {
+      const back = document.createElement('button');
+      back.className = 'row spread';
+      back.append('退出验收预览', createElement(Undo2));
+      back.onclick = () => { reset(); game.endPreview(); };
+      slots.append(back);
+    }
+    const result = game.execute({ op: 'game.levels' });
+    if (!result.ok) {
+      slots.textContent = '关卡目录暂时不可用。';
+      return;
+    }
+    const entries = (result as any).data as {
+      id: string; title: string; chapter: string; chapterIndex: number; chapterTitle: string; age: string; part: number;
+      mode: string; dimension: number; challenge: number; unlocked: boolean; current: boolean; preview: boolean;
+      progression: { label: string; additions: string[] };
+    }[];
+    let chapter = '';
+    for (const entry of entries) {
+      if (entry.chapter !== chapter) {
+        chapter = entry.chapter;
+        const h = document.createElement('h3');
+        h.textContent = `${String(entry.chapterIndex + 1).padStart(2, '0')}  ${entry.chapterTitle} · ${entry.age}`;
+        slots.append(h);
+      }
+      const b = document.createElement('button');
+      b.className = `level${entry.current ? ' current' : ''}${entry.preview ? ' preview' : ''}`;
+      const title = document.createElement('span');
+      title.className = 'level-title';
+      const name = document.createElement('span');
+      name.textContent = `${entry.part + 1}. ${entry.title}`;
+      const mark = document.createElement('span');
+      mark.textContent = entry.preview ? '预览中' : entry.current ? '当前' : entry.unlocked ? '已到达' : '验收';
+      title.append(name, mark);
+      const meta = document.createElement('span');
+      meta.className = 'level-meta';
+      meta.textContent = `${entry.progression.label} · 难度 ${entry.challenge}`;
+      const added = document.createElement('span');
+      added.className = 'level-add';
+      added.textContent = `本关新增：${entry.progression.additions.join('；')}`;
+      b.append(title, meta, added);
+      b.onclick = () => {
+        reset();
+        const selected = game.execute({ op: 'game.level.select', id: entry.id });
+        if (!selected.ok) {
+          set('warning', selected.error?.message ?? '无法进入该关卡。');
+          drawSlots('levels');
+        }
+      };
+      slots.append(b);
+    }
+    set('duration', game.preview ? '验收预览 · 不写入正式存档' : '点击任意关卡进入验收预览');
     return;
   }
   if (!game.preview && game.bookmark) {
@@ -161,7 +218,8 @@ function drawSlots(album = false) {
   for (const id of flags) el<HTMLInputElement>(id).checked = game.settings[id];
 }
 el('checkpoints').onclick = () => drawSlots();
-el('memories').onclick = () => drawSlots(true);
+el('levels').onclick = () => drawSlots('levels');
+el('memories').onclick = () => drawSlots('memories');
 function dialogs() {
   if (game.paused) {
     decision.close();

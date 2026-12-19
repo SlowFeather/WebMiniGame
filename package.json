@@ -14,6 +14,7 @@
     "test:street": "node tools/ai.cjs life --size 390x844 --touch --file tests/cli-street.json",
     "test:ending": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-ending.json",
     "ai:walk": "node --conditions=import tools/life-agent.cjs",
+    "pace:plan": "node --conditions=import tools/pacing-plan.cjs",
     "pace:audit": "node --conditions=import tools/pacing-audit.cjs",
     "typecheck": "tsc --noEmit",
     "test": "node --conditions=import --test tests/*.test.cjs",
