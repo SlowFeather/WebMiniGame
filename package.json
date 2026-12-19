@@ -4,8 +4,17 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "ai": "node tools/ai.cjs",
+    "story": "node --conditions=import tools/story.cjs",
+    "test:editor": "node tools/ai.cjs editor --file tests/cli-editor.json",
+    "test:life": "node tools/ai.cjs life --file tests/cli-life.json",
+    "test:asset": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-asset.json",
+    "test:calendar": "node tools/ai.cjs life --size 390x844 --touch --file tests/cli-calendar.json",
+    "test:street": "node tools/ai.cjs life --size 390x844 --touch --file tests/cli-street.json",
+    "test:ending": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-ending.json",
+    "ai:walk": "node --conditions=import tools/life-agent.cjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.cjs",
+    "test": "node --conditions=import --test tests/*.test.cjs",
     "build": "webpack --mode production",
     "start": "webpack serve --open --mode development"
   },
@@ -16,6 +25,7 @@
     "@types/node": "^24.0.3",
     "@types/three": "^0.187.0",
     "html-webpack-plugin": "^5.6.3",
+    "playwright-core": "1.58.2",
     "ts-loader": "^9.5.2",
     "typescript": "^5.8.3",
     "webpack": "^5.99.9",
@@ -25,7 +35,9 @@
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "lucide": "^1.94.0",
+    "miaoda-game-sokoban-core": "0.1.1",
     "perf_hooks": "^0.0.1",
+    "rot-js": "2.2.1",
     "three": "0.187.0",
     "ts-node": "^10.9.2",
     "zod": "4.6.7"

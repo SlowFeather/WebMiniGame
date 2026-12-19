@@ -2,6 +2,7 @@ import {
   AnimationAction, AnimationMixer, Bone, InstancedMesh, LoopOnce, LoopRepeat, Mesh, SkinnedMesh, Texture
 } from 'three/webgpu';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Script } from '../components/Script';
 import { Node3D } from './Node3D';
 
@@ -54,6 +55,7 @@ export class Model3D extends Script {
 
   async load(source: string | ArrayBuffer, loader = new GLTFLoader()): Promise<GLTF> {
     const revision = ++this.revision;
+    loader.setMeshoptDecoder(MeshoptDecoder);
     const asset = typeof source === 'string'
       ? await loader.loadAsync(source)
       : await loader.parseAsync(source, '');

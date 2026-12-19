@@ -1,0 +1,16 @@
+[
+  {"op":"batch","commands":[
+    {"op":"object.create","object":{"id":"drop","kind":"box","position":[2,4,0],"body":{"type":"dynamic","shape":"box"}}},
+    {"op":"object.update","id":"drop","patch":{"material":{"color":"#f2b196","shading":"npr"}}}
+  ]},
+  {"op":"cli.export","name":"drop-scene"},
+  {"op":"simulation.step","frames":48},
+  {"op":"object.inspect","id":"drop"},
+  {"op":"cli.assert","path":"position.1","compare":"lt","value":2},
+  {"op":"cli.capture","name":"ai-editor"},
+  {"op":"cli.reload"},
+  {"op":"cli.import","name":"drop-scene"},
+  {"op":"object.inspect","id":"drop"},
+  {"op":"cli.assert","path":"position.1","value":4},
+  {"op":"cli.assert","path":"spec.material.shading","value":"npr"}
+]

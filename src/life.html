@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#382c49">
+<link rel="icon" href="data:,">
+<title>洄声 · Aftertide</title>
+<style>
+:root{color-scheme:dark;--ivory:#fff7d6;--gold:#ffda99;--x:max(24px,env(safe-area-inset-left));--y:max(24px,env(safe-area-inset-top));--bottom:max(28px,env(safe-area-inset-bottom))}
+*{box-sizing:border-box;letter-spacing:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;font:15px/1.6 "Microsoft YaHei",system-ui,sans-serif;color:var(--ivory);background:#26233c;user-select:none;overscroll-behavior:none}
+h1,h2,h3,p{margin:0;font-weight:400}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer;background:none;padding:0;border:none;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+svg{width:22px;height:22px;display:block;stroke-width:1.55}
+.glass{border:1px solid #fff3ce88;background:#24244067;box-shadow:0 2px 18px #2416331f,inset 0 0 0 3px #fff3d718;backdrop-filter:blur(8px)}
+.circle{display:grid;place-items:center;flex:none;border-radius:50%;width:46px;height:46px}
+.circle:hover{color:white;background:#31263d88}
+#app{position:fixed;inset:0;isolation:isolate;touch-action:none}
+#app>canvas,#texture,#vignette,#veil{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#texture{mix-blend-mode:overlay;opacity:.19;background-repeat:repeat}
+#vignette{background:linear-gradient(180deg,#27162f67,transparent 23%,transparent 73%,#0e1b30b8)}
+#veil{background:#ffefd0;opacity:0;z-index:5}
+header,footer{position:absolute;left:var(--x);right:var(--x);display:flex;align-items:center;pointer-events:none;gap:15px}
+header{top:var(--y);text-shadow:0 1px 5px #402139a6}
+header button,footer button{pointer-events:auto}
+.meta{line-height:1.25}
+#age{font-size:11px;color:#ffe9c9}
+#chapter{font:600 19px/1.5 "STSong","Songti SC","SimSun",serif}
+#meters{margin-left:auto;display:flex;align-items:center;gap:17px}
+#petals,#score{display:flex;align-items:center;gap:5px;font:500 17px/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
+#petals svg{width:19px;height:24px;fill:#ffd288;stroke:#fff2c6;filter:drop-shadow(0 1px 5px #fd8c6b)}
+#petals .spent{fill:transparent;opacity:.55}
+#score{gap:9px;min-width:58px}
+#score svg{color:#ffdc95;fill:#ffdc95}
+#route{position:absolute;left:50%;top:calc(var(--y) + 10px);transform:translateX(-50%);width:min(27%,330px);display:flex;justify-content:space-between;align-items:center;height:23px}
+#route:before,#line{position:absolute;left:0;right:0;top:11px;content:"";height:1px;background:#ffe5c367}
+#line{background:#fff4cd;right:auto;box-shadow:0 0 4px #ffe2aa}
+#route i{width:8px;height:8px;transform:rotate(45deg);background:#87556a;border:1px solid #fff2cc9c}
+#route i.lit{background:var(--ivory)}
+#route i.now{outline:1px solid #fff2cc91;outline-offset:4px}
+footer{bottom:var(--bottom);justify-content:space-between;align-items:flex-end}
+#joystick{pointer-events:auto;width:116px;height:116px;border-radius:50%;position:relative;display:grid;place-items:center;
+  border:1px solid #fff8cc65;background:#17283e40;box-shadow:inset 0 0 0 5px #faf7c90a;touch-action:none;cursor:grab}
+#joystick svg{width:16px;height:16px;color:#fceccaac;position:absolute}
+#joystick svg:nth-child(1){top:4px}
+#joystick svg:nth-child(2){right:4px;transform:rotate(90deg)}
+#joystick svg:nth-child(3){bottom:4px;transform:rotate(180deg)}
+#joystick svg:nth-child(4){left:4px;transform:rotate(-90deg)}
+#thumb{width:47px;height:47px;border-radius:50%;background:#ffefc535;border:1px solid #fff1bd9c;box-shadow:inset 0 0 20px #ffedc433}
+#action{width:81px;height:81px;align-self:center;position:relative;margin:0 10px 0 0;--cool:0deg;outline:1px solid #ffe6aa66;outline-offset:5px}
+#action svg{height:36px;width:36px}
+#action:active{color:#fcb77e;transform:scale(.94)}
+#action:after{content:"";position:absolute;inset:-6px;background:conic-gradient(#ffe69e var(--cool),transparent 0);mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 0);border-radius:50%}
+#app.left footer{flex-direction:row-reverse}
+#narration{position:absolute;bottom:calc(var(--bottom) + 13px);width:min(620px,calc(100% - 330px));text-align:center;left:50%;transform:translateX(-50%);
+ pointer-events:none;transition:opacity 1.3s;text-shadow:0 1px 7px #10172a;font:18px/1.8 "STSong","Songti SC","SimSun",serif}
+#page{color:var(--gold);font:13px/1.6 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:6px}
+#page:after,#page:before{content:"";width:31px;height:1px;background:#ffd69782}
+#prose{text-wrap:pretty}
+#goal{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--bottom) + 18px);max-width:calc(100% - 310px);font:16px/1.6 "STSong","SimSun",serif;text-shadow:0 1px 5px #152238;text-align:center;pointer-events:none}
+#status{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--y) + 73px);color:var(--ivory);font-size:13px;text-align:center;text-shadow:0 1px 3px #111932}
+#status:empty{display:none}
+#goal.opening{top:calc(var(--y) + 58px);bottom:auto;font:14px/1.5 system-ui,sans-serif;color:#fff5d2}
+#status:not(:empty)~#goal.opening{display:none}
+dialog{color:var(--ivory);border:none;outline:none;padding:0;background:#192639f5;max-height:90dvh;width:min(420px,92vw);border:1px solid #ffd9994a;border-radius:8px;box-shadow:0 20px 70px #100f274f}
+dialog::backdrop{background:#11132a77;backdrop-filter:blur(6px)}
+#menu{position:fixed;inset:0 auto 0 0;margin:0;height:100dvh;max-height:100dvh;border-radius:0;display:none}
+#menu[open]{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:10px}
+.spread{justify-content:space-between}
+#menu>div,#menu>section{padding:16px 24px;border-bottom:1px solid #fff2c91a}
+#menu>div:first-child{padding-top:var(--y)}
+#menu h1{font:600 29px/1.3 "STSong","SimSun",serif}
+small{font-size:12px;color:#bed3d3}
+#menu label{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:4px 0;cursor:pointer;font-size:14px}
+input[type=checkbox]{width:32px;height:18px;border-radius:12px;appearance:none;background:#566477;position:relative;cursor:pointer;flex:none}
+input[type=checkbox]:checked{background:#d7825b}
+input[type=checkbox]:before{position:absolute;content:"";width:12px;height:12px;background:#fff3cc;border-radius:50%;top:3px;left:3px}
+input[type=checkbox]:checked:before{left:17px}
+#menu h2{font-size:16px;color:var(--gold)}
+#menu #slots{overflow:auto;min-height:84px;flex:1;padding-top:0;scrollbar-width:thin}
+#slots h3{margin:14px 0 5px;color:var(--gold);font-size:13px}
+#slots button{width:100%;padding:11px 9px;border-bottom:1px solid #d5efed19;font-size:14px}
+#slots button:hover,#slots button.current{background:#f9d79c18}
+#slots button svg{height:16px;width:16px}
+#tabs button{font-size:15px;border-bottom:2px solid transparent;padding:3px 0}
+#tabs button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#slots article{border-bottom:1px solid #fff2c91a;padding:10px 0;font-size:14px}
+#slots article p{margin:4px 0;line-height:1.8}
+#slots article svg{width:16px;height:16px}
+#menu .bar{padding-bottom:var(--bottom)}
+.bar button{font-size:14px;padding:8px}
+.bar button svg{height:17px;width:17px}
+.bar button:hover{color:#ffc580}
+#decision{background:transparent;border:0;box-shadow:none;text-align:center;text-shadow:0 1px 12px #160b29;width:min(580px,88vw)}
+#decision::backdrop{background:#151531ad}
+#decision h2{font:26px/1.65 "STSong","SimSun",serif;margin:18px 0 32px}
+#decision button{display:block;width:min(330px,100%);margin:14px auto;padding:13px 15px;border-block:1px solid #f6dbac77;background:#ffefda0c;font-size:16px}
+#decision button:hover{background:#ffefda24}
+#decision p{font-size:14px;line-height:2;color:#ffddaa}
+#error{position:absolute;z-index:8;inset:10%;place-content:center;display:grid;text-align:center}
+@media(max-width:680px){
+ :root{--x:max(16px,env(safe-area-inset-left));--y:max(17px,env(safe-area-inset-top));--bottom:max(21px,env(safe-area-inset-bottom))}
+ header{gap:9px}
+ #chapter{font-size:17px} #age{font-size:10px}
+ #meters{gap:11px}
+ #score{font-size:15px;min-width:0;gap:6px}
+ #petals{gap:2px} #petals svg,#score svg{width:16px}
+ .circle{width:40px;height:40px}
+ #route{top:calc(var(--y) + 51px);width:38%}
+ #joystick{width:91px;height:91px}
+ #thumb{width:35px;height:35px}
+ #action{width:63px;height:63px;margin:0 5px}
+ #action svg{width:28px;height:28px}
+ #narration,#goal{bottom:calc(var(--bottom) + 94px);width:calc(100% - 40px);max-width:390px;font-size:15px;line-height:1.6}
+ #page{margin-bottom:3px;font-size:12px}
+ #status{top:calc(var(--y) + 81px)}
+ #goal.opening{top:calc(var(--y) + 85px);font-size:13px}
+}
+@media(max-height:600px){
+ :root{--y:12px;--bottom:14px;--x:14px}
+ #joystick{width:77px;height:77px} #thumb{width:31px;height:31px}
+ #action{width:53px;height:53px} #action svg{width:24px;height:24px}
+ #narration,#goal{bottom:10px;width:calc(100% - 225px);max-width:525px;font-size:13px}
+ #page,#status,#goal.opening{display:none}
+ #menu[open]{display:block;overflow:auto}
+ #menu #slots{overflow:visible}
+}
+@media(max-width:680px) and (min-height:601px) and (max-height:735px){
+ #narration,#goal{font-size:13px;line-height:1.45;bottom:calc(var(--bottom) + 91px)}
+ #narration{width:calc(100% - 28px)}
+ #goal.opening{bottom:auto}
+}
+</style>
+</head>
+<body>
+<main id="app">
+  <canvas id="ocean" aria-label="洄声"></canvas>
+  <canvas id="volume" hidden aria-label="立体世界"></canvas>
+  <div id="texture"></div><div id="vignette"></div>
+  <header>
+    <button class="glass circle" id="settings" title="设置与存档" aria-label="设置与存档"><i data-icon="settings"></i></button>
+    <div class="meta"><div id="age"></div><h1 id="chapter"></h1></div>
+    <div id="meters"><div id="petals"><i data-icon="droplet"></i><i data-icon="droplet"></i><i data-icon="droplet"></i></div>
+      <div id="score"><i data-icon="sparkle"></i><span id="amount"></span></div></div>
+  </header>
+  <div id="route"><div id="line"></div></div>
+  <div id="status" role="status"></div>
+  <div id="narration"><div id="page"></div><p id="prose"></p></div>
+  <div id="goal"></div>
+  <footer>
+    <div id="joystick" aria-label="方向摇杆">
+      <i data-icon="chevron-up"></i><i data-icon="chevron-up"></i><i data-icon="chevron-up"></i><i data-icon="chevron-up"></i>
+      <div id="thumb"></div>
+    </div>
+    <button id="action" class="glass circle" aria-label="共鸣" title="共鸣"></button>
+  </footer>
+  <div id="veil"></div><div id="error" hidden></div>
+</main>
+<dialog id="menu">
+  <div class="row spread"><h1>洄声</h1><button class="circle" id="close" title="继续" aria-label="继续"><i data-icon="x"></i></button></div>
+  <section>
+    <label>声音<input type="checkbox" id="sound"></label>
+    <label>减弱动态效果<input type="checkbox" id="reduceMotion"></label>
+    <label>左手操作<input type="checkbox" id="leftHanded"></label>
+    <label>辅助模式<input type="checkbox" id="assist"></label>
+  </section>
+  <div class="row spread" id="tabs">
+    <button id="checkpoints" aria-pressed="true">记忆节点</button>
+    <button id="memories" aria-pressed="false">记忆册</button>
+    <small id="duration"></small>
+  </div>
+  <div id="slots"></div>
+  <div class="row spread bar">
+    <button class="row" id="again"><i data-icon="rotate-ccw"></i>重玩本节</button>
+    <button class="row" id="save"><i data-icon="download"></i>导出</button>
+    <button class="row" id="open"><i data-icon="folder-open"></i>读取</button>
+  </div>
+  <input hidden type="file" id="file" accept=".json,application/json">
+  <small id="warning" role="alert"></small>
+</dialog>
+<dialog id="decision"><p id="before"></p><h2 id="question"></h2><button id="first"></button><button id="second"></button></dialog>
+</body>
+</html>

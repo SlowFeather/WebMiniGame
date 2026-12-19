@@ -1,0 +1,425 @@
+import * as T from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createGame3D, type RenderSystem3D } from '../engine/3d';
+import { type Journey } from './journey';
+import { random, TAU } from './levels';
+import { dot, fill, linear, ring, spark } from './art';
+import clocktowerUrl from './assets/oldstreet-clocktower.glb';
+
+type Point = [number, number, number];
+const gold = '#ffbf63', milk = '#fff4cb', coral = '#ea4c3e', blue = '#254664', teal = '#52d8bd';
+const add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+function horizon(seed: number, night: boolean) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536; canvas.height = 1024;
+  const c = canvas.getContext('2d')!, rng = random(seed);
+  c.fillStyle = linear(c, 0, 1024, night
+    ? ['#191e41', '#643a68', '#e77c78', '#664269', '#243755']
+    : ['#3d6c9b', '#e99e9b', '#ffcf96', '#8e6e95', '#384771']);
+  c.fillRect(0, 0, 1536, 1024);
+  dot(c, 1000, 340, 223, '#fff1be');
+  for (let i = 0; i < 7; i++) ring(c, 1000, 340, 262 + i * 58, '#fff3bb7a', 1);
+  for (let i = 0; i < 130; i++) {
+    const x = rng() * 1536, y = 410 * rng();
+    c.beginPath(); c.ellipse(x, y, 140 * rng(), rng() * 18, -0.07, 0, TAU); fill(c, '#ffecce26');
+    spark(c, x, y, rng() * 7);
+  }
+  for (let j = 0; j < 4; j++) {
+    const h = 530 + j * 111;
+    c.fillStyle = ['#d58181', '#ae6a83', '#815677', '#4b4d77'][j];
+    for (let i = 0; i < 46; i++) {
+      const x = rng() * 1620 - 80, b = 50 + 190 * rng(), w = 34 + 90 * rng();
+      c.fillRect(x, h - b, w, b);
+      if (rng() > 0.7) c.fillRect(x + w * 0.5, h - b - 64, 3, 70);
+      for (let k = 0; k < 10; k++) {
+        const tx = x + w * 0.27 * (k % 3 + 0.5), ty = h - b + 15 + Math.floor(k / 3) * 22;
+        if (rng() > 0.57) {
+          c.save(); c.fillStyle = '#fff0bb66'; c.fillRect(tx, ty, 6, 8); c.restore();
+        }
+      }
+    }
+    c.fillRect(0, h, 1536, 1024 - h);
+  }
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+
+/** Project a point rotated in the XW and YZ planes from R4 into the playable R3 scene. */
+export function project4(index: number, t: number): Point {
+  const [x, y, z, w] = [1, 2, 4, 8].map(mask => index & mask ? 1 : -1);
+  const a = 0.29 * Math.sin(t * 0.23) + 0.26, b = 0.39 + 0.23 * Math.cos(t * 0.28);
+  const d = 3.45 / (2.84 - w * Math.cos(a) + x * Math.sin(a));
+  return [(x * Math.cos(a) + w * Math.sin(a)) * d, (y * Math.cos(b) - z * Math.sin(b)) * d,
+    (z * Math.cos(b) + y * Math.sin(b)) * d];
+}
+
+class Pieces {
+  private materials = new Map<string, T.MeshStandardMaterial>();
+  private shapes = {
+    box: new T.BoxGeometry(), stone: new T.DodecahedronGeometry(0.5),
+    cone: new T.ConeGeometry(0.5, 1, 10), post: new T.CylinderGeometry(0.5, 0.5, 1, 16),
+    sphere: new T.SphereGeometry(0.5, 18, 12), circle: new T.TorusGeometry(0.5, 0.038, 6, 44),
+    canopy: new T.CylinderGeometry(0.13, 0.5, 1, 10)
+  };
+  constructor(private view: RenderSystem3D) {
+    for (const shape of Object.values(this.shapes)) view.own(shape);
+  }
+  surface(color: string, light = false) {
+    const key = color + light;
+    let m = this.materials.get(key);
+    if (!m) {
+      m = this.view.own(new T.MeshStandardMaterial({
+        color, emissive: light ? color : '#000000', emissiveIntensity: light ? 0.65 : 0,
+        roughness: 0.9, flatShading: true
+      }));
+      this.materials.set(key, m);
+    }
+    return m;
+  }
+  put(parent: T.Group, shape: keyof Pieces['shapes'], color: string, p: Point, s: Point, light = false) {
+    const mesh = new T.Mesh(this.shapes[shape], this.surface(color, light));
+    mesh.position.set(...p); mesh.scale.set(...s);
+    mesh.receiveShadow = mesh.castShadow = !light;
+    parent.add(mesh);
+    return mesh;
+  }
+  batch(root: T.Group, dynamic: Set<T.Mesh>) {
+    const batches = new Map<string, T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]>();
+    for (const obj of root.children) {
+      if (!(obj instanceof T.Mesh) || dynamic.has(obj)) continue;
+      const key = `${obj.geometry.uuid}/${obj.castShadow}`;
+      if (!batches.has(key)) batches.set(key, []);
+      batches.get(key)!.push(obj);
+    }
+    for (const group of batches.values()) {
+      if (group.length < 2) continue;
+      const first = group[0];
+      const mesh = this.view.own(new T.InstancedMesh(first.geometry, this.surface('#ffffff', !first.castShadow), group.length));
+      mesh.castShadow = mesh.receiveShadow = first.castShadow;
+      group.forEach((obj, i) => {
+        obj.updateMatrix();
+        mesh.setMatrixAt(i, obj.matrix);
+        mesh.setColorAt(i, obj.material.color);
+        obj.removeFromParent();
+      });
+      root.add(mesh);
+    }
+  }
+}
+
+export async function makeWorld(canvas: HTMLCanvasElement, webgl: boolean, fail: (e: Error) => void) {
+  const { view } = await createGame3D({ canvas, backend: webgl ? 'webgl2' : 'auto', quality: 'auto', onError: fail });
+  const towerAsset = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(clocktowerUrl);
+  const tower = towerAsset.scene;
+  const modelResources = new Set<{ dispose(): void }>();
+  tower.traverse(object => {
+    const mesh = object as T.Mesh;
+    if (!mesh.isMesh) return;
+    modelResources.add(mesh.geometry);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      modelResources.add(material);
+      for (const resource of Object.values(material)) {
+        if ((resource as T.Texture)?.isTexture) modelResources.add(resource as T.Texture);
+      }
+    }
+  });
+  for (const resource of modelResources) view.own(resource);
+  const { scene, camera } = view;
+  const pieces = new Pieces(view);
+  const sun = view.own(new T.DirectionalLight('#fff0cb', 2.45));
+  sun.position.set(-5, 12, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(1024);
+  Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.1, far: 40 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.018;
+  sun.shadow.bias = -0.0004;
+  view.renderer.shadowMap.enabled = true;
+  view.renderer.shadowMap.type = T.PCFShadowMap;
+  scene.add(sun, view.own(new T.HemisphereLight('#fff5fe', '#aba4c6', 1.77)));
+  const root = new T.Group(), actor = new T.Group();
+  scene.add(root);
+  const cells = new Map<number, T.Mesh>();
+  const luggage: T.Group[] = [];
+  const beacons: T.Group[] = [];
+  let lastWeather = -1;
+  const links: { a: number; b: number; mesh: T.Mesh }[] = [];
+  const points = new Map<number, T.Vector3>();
+  const axis = new T.Vector3(0, 1, 0);
+  const keyLight = view.own(new T.PointLight(0xffc986, 1.35, 3));
+  scene.add(keyLight);
+  let prev = '', size = 0, lastAt = -1;
+  let texture: T.CanvasTexture | undefined;
+  let moved = 0;
+  const start = new T.Vector3();
+  const local = new T.Vector3();
+  const prop = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point, light = false) =>
+    pieces.put(root, shape, color, p, s, light);
+  function tree(p: Point, height: number, rng: () => number) {
+    prop('post', '#4c3855', add(p, [0, height * 0.46, 0]), [0.16, height, 0.16]);
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4, r = (0.32 + rng() * 0.44) * height;
+      prop('stone', ['#cc565f', '#ffad6e', '#f98168', '#e76569', '#ffbb75'][i % 5],
+        add(p, [Math.cos(a) * height * 0.3, height * (0.89 + i * 0.072), Math.sin(a) * height * 0.25]),
+        [r, r * 0.92, r]).rotation.y = a;
+    }
+  }
+  function landmark(p: Point, theme: string) {
+    if (theme === 'stone') {
+      prop('box', '#6a6d88', add(p, [0, 0.5, 0]), [0.69, 1.15, 0.29]);
+      prop('box', '#afb0af', add(p, [0, 0.12, 0]), [0.96, 0.22, 0.66]);
+      prop('box', gold, add(p, [0, 0.63, 0.15]), [0.045, 0.41, 0.03], true);
+      return;
+    }
+    if (theme === 'voice' || theme === 'school' || theme === 'exam' || theme === 'high') {
+      for (const x of [-0.28, 0.28]) for (const z of [-0.21, 0.21])
+        prop('box', blue, add(p, [x, 0.29, z]), [0.065, 0.6, 0.065]);
+      prop('box', '#fdac6b', add(p, [0, 0.6, 0]), [0.72, 0.12, 0.61]);
+      prop('box', '#c2664c', add(p, [0, 0.91, -0.26]), [0.72, 0.59, 0.1]);
+      prop('box', milk, add(p, [0.02, 0.69, 0]), [0.45, 0.067, 0.31]).rotation.y = 0.29;
+      return;
+    }
+    const tower = theme === 'debt' || theme === 'work';
+    const h = tower ? 2.35 : 1.04;
+    prop('box', tower ? blue : '#ffbd8b', add(p, [0, h * 0.5, 0]), [1.32, h, 0.91]);
+    if (!tower) for (const side of [-1, 1])
+      prop('box', '#cf4d4d', add(p, [side * 0.4, h + 0.18, 0]), [0.99, 0.15, 1.2]).rotation.z = -side * 0.49;
+    for (let i = 0; i < (tower ? 4 : 1); i++) for (const side of [-1, 1])
+      prop('box', '#ffe6a4', add(p, [side * 0.35, 0.47 + i * 0.5, 0.47]), [0.29, 0.33, 0.03], true);
+  }
+  function furniture(chair: boolean) {
+    const group = new T.Group();
+    const box = (color: string, p: Point, s: Point) => pieces.put(group, 'box', color, p, s);
+    if (chair) {
+      for (const side of [-1, 1]) {
+        box(blue, [side * 0.25, 0.39, -0.23], [0.065, 0.78, 0.065]);
+        box(blue, [side * 0.25, 0.18, 0.23], [0.065, 0.36, 0.065]);
+      }
+      box('#c85439', [0, 0.36, 0], [0.63, 0.09, 0.58]);
+      box('#ffc070', [0, 0.74, -0.23], [0.63, 0.22, 0.08]);
+    } else {
+      box('#b25a44', [0, 0.28, 0], [0.66, 0.55, 0.66]);
+      box('#ef9061', [0, 0.56, 0], [0.71, 0.12, 0.71]);
+      box('#fff2be', [0, 0.315, 0], [0.115, 0.63, 0.72]);
+      box('#ffcc88', [0, 0.315, 0], [0.72, 0.632, 0.09]);
+      box('#fce6ba', [0.16, 0.25, 0.334], [0.16, 0.11, 0.02]);
+    }
+    root.add(group);
+    luggage.push(group);
+  }
+  function build(game: Journey) {
+    for (const child of root.children) if (child instanceof T.InstancedMesh) view.release(child);
+    root.clear(); actor.clear(); cells.clear(); links.length = 0; points.clear();
+    lastAt = lastWeather = -1; luggage.length = beacons.length = 0;
+    const { map } = game.round;
+    const rng = random(map.seed);
+    const prism = map.mode === 'prism';
+    const n = map.width;
+    size = prism ? 6 : n;
+    if (texture) view.release(texture);
+    texture = view.own(horizon(map.seed, prism || game.page.chapter % 3 === 0));
+    scene.background = texture;
+    if (prism) {
+      for (let i = 0; i < 16; i++) {
+        cells.set(i, prop('sphere', milk, [0, 0, 0], [0.19, 0.19, 0.19], true));
+        points.set(i, new T.Vector3());
+        for (const axis of [1, 2, 4, 8]) if (!(i & axis))
+          links.push({ a: i, b: i | axis, mesh: prop('post', teal, [0, 0, 0], [0.025, 1, 0.025], true) });
+      }
+      return;
+    }
+    const { walls, root: origin, target } = map.board!;
+    const room = map.room?.board;
+    const town = map.town;
+    const palette = ['#49628a', '#526893', '#34506a', '#293f65'];
+    for (let i = 0; i < walls.length; i++) {
+      const x = i % n - (n - 1) / 2, z = Math.floor(i / n) - ((room?.height ?? n) - 1) / 2;
+      const height = room || town ? 0 : 0.14 * Math.round(1.7 * Math.sin(x + z * 0.71 + game.current));
+      const base = 1.3 + 1.05 * rng();
+      if (town) {
+        const p: Point = [x, 0, z];
+        if (walls[i]) {
+          if (!x || !z || rng() > 0.68) {
+            prop('stone', '#314665', [x, -1.22, z], [1.1, 1.78, 1.14]);
+            if (rng() < 0.43) tree([x, -0.32, z], 0.61, rng);
+            else prop('stone', '#25948b', [x, -0.37, z], [0.75, 0.6, 0.73]);
+          }
+          continue;
+        }
+        points.set(i, new T.Vector3(x, 0.1, z));
+        if (town.phase[i] >= 0) {
+          const across = i % n % 2 === 0;
+          cells.set(i, prop('box', gold, p, [across ? 0.98 : 0.64, 0.18, across ? 0.64 : 0.98]));
+          for (const side of [-1, 1]) prop('post', town.phase[i] ? teal : gold,
+            [x + (across ? 0 : side * 0.4), -0.08, z + (across ? side * 0.4 : 0)], [0.09, 0.44, 0.09], true);
+        } else {
+          prop('box', '#436783', [x, -base / 2 - 0.09, z], [0.95, base, 0.95]);
+          prop('box', '#ffe2ad', p, [0.97, 0.18, 0.97]);
+          const index = town.lights.indexOf(i);
+          if (index >= 0 || i === target) {
+            const marker = new T.Group();
+            beacons[index >= 0 ? index : town.stops.length] = marker;
+            marker.position.set(x, 0, z);
+            pieces.put(marker, 'circle', gold, [0, 0.15, 0], [0.89, 0.89, 1], true).rotation.x = Math.PI / 2;
+            if (i === target) {
+              pieces.put(marker, 'circle', milk, [0, 0.65, 0], [0.9, 1.25, 1], true);
+            } else if (index === 0 && ['work', 'home', 'autumn', 'stone'].includes(game.chapter.id)) {
+              pieces.put(marker, 'circle', gold, [0, 0.18, 0], [1.3, 1.3, 1], true).rotation.x = Math.PI / 2;
+              tower.position.set(0, 0.13, 0);
+              tower.scale.setScalar(0.61);
+              tower.rotation.y = -0.14;
+              marker.add(tower);
+            } else {
+              pieces.put(marker, 'stone', '#ff5041', [0, 0.67, 0], [0.57, 0.87, 0.57], true);
+              pieces.put(marker, 'box', milk, [0, 0.68, 0], [0.61, 0.1, 0.61], true);
+              pieces.put(marker, 'post', gold, [0, 1.12, 0], [0.13, 0.22, 0.13]);
+            }
+            root.add(marker);
+          }
+        }
+        continue;
+      }
+      prop('box', palette[i % 4], [x, height - base * 0.5 - 0.12, z], [0.985, base, 0.985]);
+      prop('stone', palette[(i + 1) % 4], [x, height - base - 0.09, z], [1.18, 1.04, 1.17]);
+      if (walls[i]) {
+        if (room) {
+          const h = i < n ? 0.85 : i >= walls.length - n ? 0.15 : 0.42;
+          prop('box', '#366574', [x, h / 2 - 0.1, z], [0.99, h, 0.99]);
+          prop('box', '#478b89', [x, h - 0.08, z], [0.993, 0.08, 0.993]);
+          if (i < n && i % 2) {
+            prop('post', '#3e4764', [x, h + 0.31, z], [0.06, 0.8, 0.06]);
+            prop('sphere', milk, [x, h + 0.73, z], [0.35, 0.41, 0.35], true);
+          }
+          continue;
+        }
+        prop('box', '#3e8783', [x, height, z], [1, 0.2, 1]);
+        tree([x, height, z], 0.68, rng);
+        continue;
+      }
+      points.set(i, new T.Vector3(x, height + 0.1, z));
+      cells.set(i, prop('box', '#ad9186', [x, height, z], [0.977, 0.2, 0.977]));
+      if (room) {
+        if (room.goals.includes(i)) {
+          prop('circle', gold, [x, 0.13, z], [0.86, 0.86, 1], true).rotation.x = TAU / 4;
+          prop('box', milk, [x, 0.11, z], [0.27, 0.02, 0.27], true).rotation.y = TAU / 8;
+        }
+      } else if (target === i) {
+        prop('circle', gold, [x, height + 0.64, z], [0.88, 1.17, 0.87], true);
+        prop('sphere', milk, [x, height + 0.64, z], [0.18, 0.18, 0.18], true);
+      } else if (i === origin) prop('circle', gold, [x, height + 0.12, z], [0.76, 0.76, 0.76], true).rotation.x = TAU / 4;
+      else prop('box', milk, [x, height + 0.106, z], [0.13, 0.02, 0.13], true).rotation.y = TAU / 8;
+    }
+    if (room) for (const _ of room.goals) furniture(['voice', 'autumn'].includes(game.chapter.id));
+    for (const side of [-1, 1]) {
+      const p: Point = [side * (n * 0.5 + 0.16), -0.24, -n * 0.5 + 0.2];
+      prop('stone', '#455474', add(p, [0, -0.72, 0]), [2.28, 1.8, 2.21]);
+      if (side > 0) tree(p, 1.64, rng);
+      else landmark(p, game.chapter.id);
+      for (let i = 0; i < 22; i++) {
+        const z = (rng() - 0.5) * n;
+        const x = side * (n * 0.51 + rng() * 0.32);
+        prop('stone', ['#2b8a80', '#386e81', '#54afa0'][i % 3], [x, -0.14, z], [0.57, 0.62, 0.7]);
+        prop('sphere', i % 2 ? gold : coral, [x, 0.18, z], [0.096, 0.12, 0.096]);
+      }
+    }
+    const child = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point) =>
+      pieces.put(actor, shape, color, p, s);
+    const year = game.page.chapter;
+    const coat = year < 9 ? '#e68c4c' : year < 13 ? '#3c7490' : year < 20 ? coral : '#727484';
+    child('canopy', coat, [0, 0.35, 0], [0.39, 0.43, 0.39]);
+    child('sphere', '#ffd1a2', [0, 0.63, 0], [0.39, 0.41, 0.4]);
+    child('sphere', game.page.chapter >= 19 ? '#efe3cb' : '#332536', [0, 0.71, -0.04], [0.435, 0.39, 0.41]);
+    for (const side of [-1, 1]) {
+      child('post', blue, [side * 0.089, 0.102, 0], [0.085, 0.22, 0.085]);
+      child('sphere', inkColor, [side * 0.075, 0.62, 0.181], [0.035, 0.048, 0.025]);
+    }
+    child('post', year >= 19 ? '#907b70' : '#483948', [0.16, 0.77, -0.065], [0.023, year >= 19 ? 0.67 : 0.91, 0.023]);
+    child('cone', year >= 19 ? '#c5aa84' : coral, [0.14, 1.07, -0.08], [0.97, 0.32, 0.97]).rotation.z = 0.21;
+    child('sphere', gold, [0.105, 1.232, -0.08], [0.082, 0.09, 0.082]);
+    actor.scale.setScalar(year <= 7 ? 0.52 + (year - 6) * 0.1 : year <= 10 ? 0.7 + (year - 8) * 0.08 :
+      year <= 17 ? 0.92 : year <= 19 ? 0.86 : 0.77);
+    pieces.batch(root, new Set(cells.values()));
+    root.add(actor);
+  }
+  function draw(game: Journey, t: number) {
+    const { stage: s, map } = game.round;
+    if (s.mode !== 'island' && s.mode !== 'prism' && s.mode !== 'carry' && s.mode !== 'crossing') return;
+    const id = `${game.page.id}:${s.mode}:${map.rank}:${map.seed}`;
+    if (prev !== id) { build(game); prev = id; }
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const distance = (size + 2.7) * Math.max(1.78, 1.51 / aspect);
+    if (texture) {
+      const ratio = aspect / 1.5;
+      texture.repeat.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
+      texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
+    }
+    const prism = s.mode === 'prism';
+    camera.position.set(prism ? 0.35 : -0.09, prism ? 0.32 : map.town ? 1.62 : map.room ? 1.31 : 0.98, 0.88).normalize().multiplyScalar(distance);
+    camera.lookAt(0, prism ? 0 : -0.35, 0);
+    camera.fov = 37;
+    camera.updateProjectionMatrix();
+    const weather = s.mode === 'crossing' ? s.weather : 0;
+    if (lastWeather !== weather) {
+      lastWeather = weather;
+      sun.color.set(weather ? '#9adfff' : '#fff0cb');
+      scene.backgroundIntensity = weather ? 0.53 : 1;
+      if (map.town) for (const [i, mesh] of cells) {
+        const rain = map.town.phase[i];
+        const open = rain === weather;
+        mesh.position.y = open ? 0 : -0.65;
+        mesh.material = pieces.surface(open ? (rain ? teal : gold) : (rain ? '#236770' : '#8e5252'), open);
+      }
+    }
+    if (s.mode === 'prism') {
+      for (const [i, mesh] of cells) {
+        const p = points.get(i)!.set(...project4(i, t));
+        mesh.position.copy(p);
+        mesh.scale.setScalar(i === s.at ? 0.36 : i === s.lights[0] ? 0.31 + Math.sin(t * 5) * 0.055 : 0.14);
+        mesh.material = pieces.surface(i === s.at ? milk : i === s.lights[0] ? coral : teal, true);
+      }
+      for (const { a, b, mesh } of links) {
+        const from = points.get(a)!, to = points.get(b)!;
+        mesh.position.lerpVectors(from, to, 0.5);
+        mesh.scale.y = from.distanceTo(to);
+        mesh.quaternion.setFromUnitVectors(axis, local.subVectors(to, from).normalize());
+        const adjacent = a === s.at || b === s.at;
+        mesh.material = pieces.surface(adjacent ? gold : b - a === 8 ? '#715385' : blue, adjacent);
+      }
+    } else {
+      if (s.mode === 'crossing') {
+        beacons.forEach((marker, i) => marker.visible = i === s.found);
+      } else if (s.mode === 'carry') {
+        for (const [i, mesh] of cells) mesh.material = pieces.surface(map.board!.lights.includes(i) ?
+          (s.boxes.includes(i) ? '#58dfb5' : '#764956') : (i + Math.floor(i / size)) % 2 ? '#edbd85' : '#f9d496');
+        s.boxes.forEach((cell, i) => luggage[i].position.copy(points.get(cell)!));
+      } else for (const [i, mesh] of cells)
+          mesh.material = pieces.surface(s.path.includes(i) ? '#4e9f99' : i === map.board!.target ? '#ed8968' : '#f6c995');
+      if (lastAt !== s.at) {
+        start.copy(lastAt < 0 ? points.get(s.at)! : actor.position);
+        moved = t; lastAt = s.at;
+      }
+      const k = game.driver || game.settings.reduceMotion ? 1 : Math.min(1, Math.max(0, (t - moved) * 5.2));
+      actor.position.lerpVectors(start, points.get(s.at)!, k);
+      actor.position.y += Math.sin(k * Math.PI) * 0.24;
+    }
+    keyLight.position.copy(points.get(s.at)!);
+    keyLight.position.y += 0.85;
+    view.invalidate();
+  }
+  function pick(x: number, y: number) {
+    let best = -1, distance = Infinity;
+    for (const [i, p] of points) {
+      const ndc = local.copy(p).project(camera);
+      const d = Math.hypot((ndc.x + 1) * canvas.clientWidth / 2 - x, (1 - ndc.y) * canvas.clientHeight / 2 - y);
+      if (d < distance && d < Math.min(canvas.clientWidth, canvas.clientHeight) / size * 0.58) {
+        best = i; distance = d;
+      }
+    }
+    return best;
+  }
+  return { view, draw, pick };
+}
+const inkColor = '#1f2339';

@@ -1,0 +1,48 @@
+# 洄声：用 AI 编写、游玩和测试
+
+工程使用 Node 24。`npm ci` 后运行 `npm run build`。`playwright-core` 使用本机匹配的 Chromium，可先执行 `npx playwright-core install chromium`，也可以将 `WMG_BROWSER` 设为本机已安装的 `chrome` 或 `msedge`。开发模式运行 `npm start`，在该服务下打开 `/life.html`。左上角齿轮可回到已解锁的节点、导入和导出本地 JSON 存档。正式游戏和测试驱动使用不同的存储键。
+
+## 先发现协议
+
+```sh
+npm run -s ai -- editor --op capabilities
+npm run -s ai -- life --op capabilities
+npm run -s ai -- life --op cli.schema
+npm run -s story -- --op schema
+```
+
+前两个命令分别查询 [场景协议](scene-ai.md) 和故事运行时，返回可用于模型工具调用的 JSON Schema。`cli.schema` 是浏览器驱动协议。`story` 是离线关卡编辑工具。浏览器中可直接 `await window.GameAI.execute({op:'game.observe'})`。每次调用返回 `{ok:true,data}` 或 `{ok:false,error:{code,message}}`。
+
+## 开发循环
+
+1. `npm run -s story -- --op list` 查看组装后的章节。`npm run -s story -- --op export` 的 `data` 是当前完整编辑文档，对应 `src/life/director.json`。
+2. 在文档的 `edits` 中追加 `page.patch`、`page.insert`、`quest.insert`、`street.insert`、`page.branch` 或 `chapter.choice`。`quest.insert` 的各步由 `[稳定后缀,玩法,难度,标题,旁白]` 组成；`street.insert` 定义可自由选择顺序的房屋，每栋房内是一段独立连续任务，完成的信会进记忆册。`page.branch` 按之前章节选择替换原节点的玩法、标题和旁白；分支不能改变被记忆册引用的来源节点。节点 ID 以小写英文字母开头，全局唯一。`crossing` 的 `stops` 是按到访顺序排列的 `[地名,叙述]`。结构示例见 `tests/story-draft.json`。它是独立测试草稿，不能直接替代当前文档。
+3. `npm run -s story -- --file draft.json` 验证候选文档、模拟通关、导出并读回结局。也支持 `--file -` 从标准输入读取整个 JSON。失败退出码非零。仅在确认完整文档后加 `--write`，通过检查后才替换项目内的编辑文档。
+4. `npm run ai:walk` 输出每节使用的输入次数和模拟步数。追加剧情时可单独验证 `npm run ai:walk -- --chapter yard --choice 1 --json`。自动玩家仅使用关卡观测和正常输入。无显示器的解谜每步可只花一个模拟 tick，统计不能当作真人游玩时长。
+5. `npm test`、`npm run typecheck`、`npm run build` 后跑 `npm run test:editor`、`npm run test:life`、`npm run test:asset`、`npm run test:calendar`、`npm run test:street` 和 `npm run test:ending`。移动触控示例：`npm run -s ai -- life --size 390x844 --touch --webgl2 --file tests/cli-life.json`。
+
+## 操作浏览器
+
+`npm run -s ai -- life` 从标准输入按行接收 JSON，每行输出一次结果，同一进程共享一个浏览器会话。默认启动只监听本机的临时静态服务器，从 `dist` 加载游戏；也能用 `--url http://127.0.0.1:5173/` 连接已有服务。`--file` 可传包含命令数组的 JSON，第一条失败即停止。省略 `--realtime` 时模拟时钟由驱动推进。
+
+```jsonl
+{"op":"test.start","id":"voice-witness"}
+{"op":"game.observe"}
+{"op":"cli.pixels"}
+{"op":"game.step","frames":1,"input":{"action":true}}
+{"op":"cli.assert","path":"stage.weather","value":1}
+{"op":"cli.pixels"}
+{"op":"cli.assert","path":"changed","compare":"gt","value":80}
+{"op":"cli.idle"}
+{"op":"cli.assert","path":"draws","value":0}
+{"op":"cli.capture","name":"rain"}
+{"op":"test.end"}
+```
+
+`game.observe` 包含地图、游戏状态、文本、设置、渲染统计；`game.state` 只读动态状态。方向 `x,y` 在 `[-1,1]`，向右、向下为正；`tap` 是行优先的格子编号、信封序号或超立方体顶点。`action` 和 `turn`（弧度）只生效一帧。`game.step` 的 `input:{}` 松开持续方向，省略则沿用上次方向。选择时调用 `game.choose`，`option` 为 0 或 1。`game.restart` 重试当前节。
+
+`test.start` 可以用 `override` 覆盖除 ID 外的页面字段，`test.end` 恢复原进度。只有驱动会话支持固定步进与测试预览。`save.list`、`save.load`、`save.export`、`save.import` 处理存档。`cli.export`、`cli.import` 按 `name` 操作 `output/playwright` 中的 JSON，编辑器对应场景，游戏对应存档。`cli.capture` 在同一目录输出 PNG。
+
+`cli.play` 通过公开观测和普通输入运行自动玩家，选项为 `pages`、`choice` 和 `limit`。它适用于关卡回归与快速全通关，不是玩家体验时间的测量。`game.letters` 返回已点亮街区的回信；`game.memories` 返回过往晴雨路线。`calendar` 观测公开各日活动、时间预算、每日限额和前置关系；`street` 观测公开所有房屋及已完成清单。
+
+`cli.tap` 和 `cli.swipe` 使用视口比例坐标；`cli.key` 支持 `press/down/up`。`cli.pixels` 采样实际游戏画布，3D 采样会主动提交一帧；`changed` 与上次采样对比。`cli.idle` 仅查询状态，返回静止观察窗口内增加的绘制次数。`cli.assert` 检查上一条非断言命令的 `data`，连续断言可复用同一结果。

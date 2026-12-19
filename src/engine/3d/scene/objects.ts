@@ -3,6 +3,7 @@ import {
   Group, HemisphereLight, LOD, LoadingManager, Mesh, PointLight, SphereGeometry, Vector3
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GameObject } from '../../core/GameObject';
 import { Model3D, ModelAsset } from '../Model3D';
 import { Node3D } from '../Node3D';
@@ -86,9 +87,10 @@ export async function prepare(view: RenderSystem3D, prefabs: Prefabs, spec: Scen
           root = asset.scene;
         } else {
           const manager = new LoadingManager();
+          const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
           const local = new Set(['blob:', 'data:']);
           manager.setURLModifier(path => local.has(new URL(path, location.href).protocol) ? path : assetPath(path));
-          root = (await model.load(assetPath(spec.source!), new GLTFLoader(manager))).scene;
+          root = (await model.load(assetPath(spec.source!), loader)).scene;
         }
         if (animation) {
           model.play(animation.clip, animation.repeat, animation.fade, animation.speed);

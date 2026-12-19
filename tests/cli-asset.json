@@ -1,0 +1,15 @@
+[
+  {"op":"test.start","id":"work-lift"},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stage.mode","value":"crossing"},
+  {"op":"cli.pixels"},
+  {"op":"cli.assert","path":"colors","compare":"gt","value":800},
+  {"op":"cli.capture","name":"tripo-clocktower-work"},
+  {"op":"game.step","frames":1,"input":{"action":true}},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stage.weather","value":1},
+  {"op":"cli.pixels"},
+  {"op":"cli.assert","path":"changed","compare":"gt","value":100},
+  {"op":"cli.capture","name":"tripo-clocktower-rain"},
+  {"op":"test.end"}
+]

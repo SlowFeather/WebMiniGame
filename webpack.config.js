@@ -7,6 +7,7 @@ module.exports = {
     index: './src/index.ts',
     coast: './src/coast.ts',
     editor: './src/editor.ts',
+    life: './src/life.ts',
     brickGame: './src/brickGame.ts'
   },
   output: {
@@ -20,6 +21,7 @@ module.exports = {
   },
   module: {
     rules: [
+      { test: /\.(glb|webp|woff2|ogg)$/, type: 'asset/resource', generator: { filename: 'assets/[name].[contenthash:8][ext]' } },
       {
         test: /\.ts$/,
         use: 'ts-loader',
@@ -28,6 +30,11 @@ module.exports = {
     ]
   },
   plugins: [
+    new HtmlWebpackPlugin({
+      template: 'src/life.html',
+      filename: 'life.html',
+      chunks: ['life']
+    }),
     new HtmlWebpackPlugin({
       template: 'src/editor.html',
       filename: 'editor.html',

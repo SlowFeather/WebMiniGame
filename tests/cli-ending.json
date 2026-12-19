@@ -1,0 +1,18 @@
+[
+  {"op":"test.start","id":"stone-3"},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"id","value":"stone-3"},
+  {"op":"cli.assert","path":"stage.mode","value":"island"},
+  {"op":"cli.pixels"},
+  {"op":"cli.assert","path":"colors","compare":"gt","value":500},
+  {"op":"cli.capture","name":"ending-graveyard-mobile"},
+  {"op":"test.start","id":"echo-4"},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"id","value":"echo-4"},
+  {"op":"cli.assert","path":"dimension","value":4},
+  {"op":"cli.assert","path":"stage.mode","value":"prism"},
+  {"op":"cli.pixels"},
+  {"op":"cli.assert","path":"colors","compare":"gt","value":300},
+  {"op":"cli.capture","name":"ending-fourth-dimension-mobile"},
+  {"op":"test.end"}
+]

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "edits": [
+    {"op":"page.patch","id":"school-2","patch":{"challenge":2}},
+    {"op":"page.insert","before":"school-3","page":{
+      "id":"school-letter","title":"折痕","mode":"maze","challenge":3,
+      "line":"我把写着对不起的纸条折成一只小船。阿禾在船底画了条回来的路。"
+    }},
+    {"op":"chapter.choice","id":"school","choice":["她问我，明天还一起走吗？","在巷口等她","绕到旧桥的另一边"]}
+  ]
+}

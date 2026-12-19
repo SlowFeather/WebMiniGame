@@ -1,0 +1,310 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
+const { Journey } = require('../src/life/journey');
+const { pages, chapters } = require('../src/life/story');
+const { agent, walk } = require('../tools/life-agent.cjs');
+
+test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {
+  const game = new Journey(true);
+  const send = cmd => {
+    const result = game.execute(cmd);
+    assert.ok(result.ok, result.error?.message);
+    return result.data;
+  };
+  const advance = () => send({ op: 'game.step', frames: 94, input: {} });
+  const play = () => {
+    while (!game.travelling && game.phase !== 'choice') {
+      const commands = agent(send({ op: 'game.observe' }));
+      assert.ok(commands.length > 0);
+      for (const cmd of commands) { send(cmd); if (game.travelling || game.phase === 'choice') break; }
+    }
+    if (game.phase === 'choice') send({ op: 'game.choose', option: 0 });
+    advance();
+  };
+  for (let i = 0; game.page.id !== 'canal' && i < 200; i++) play();
+  const lots = game.page.houses;
+  assert.equal(lots.length, 4);
+  for (const house of [3, 1, 2, 0]) {
+    assert.equal(game.page.id, 'canal');
+    if (game.round.stage.at !== house) send({ op: 'game.step', frames: 1, input: { tap: house } });
+    send({ op: 'game.step', frames: 1, input: { action: true } });
+    assert.equal(advance().id, lots[house].start);
+    play();
+    const here = game.page.id;
+    game.import(JSON.parse(JSON.stringify(game.export())));
+    assert.equal(game.page.id, here);
+    if (house === 3) {
+      assert.equal(send({ op: 'save.list' }).some(row => row.id === lots[0].start), false);
+      assert.equal(game.execute({ op: 'save.load', id: lots[0].start }).ok, false);
+      game.restore('tin-glass');
+      assert.equal(game.bookmark, here);
+      game.returnToBookmark();
+      assert.equal(game.page.id, here);
+    }
+    for (let i = 0; game.page.address && i < 24; i++) play();
+  }
+  assert.equal(game.page.id, 'yard-sail');
+  game.import(game.export());
+  assert.deepEqual(send({ op: 'game.letters' }).filter(row => row.street === '水沟尽头').map(row => row.name),
+    ['旧邮筒', '豆花车', '照相棚', '风筝铺']);
+});
+
+test('an earlier choice changes actual gameplay and previews reject future decisions without entering test mode', () => {
+  const game = new Journey(true);
+  assert.equal(game.execute({ op: 'test.start', id: 'breakwater-site', decisions: { debt: 1 } }).ok, false);
+  assert.equal(game.preview, false);
+  const first = walk(game, 0, 'campus'), second = walk(game, 1, 'campus');
+  const mode = rows => rows.find(r => r.id === 'breakwater-site').mode;
+  assert.equal(mode(first), 'island');
+  assert.equal(mode(second), 'score');
+  assert.equal(game.current, 0);
+});
+
+test('quest IDs survive editing and the chapter player restores the exact checkpoint', () => {
+  const { direct } = require('../src/life/story');
+  const edit = { op: 'quest.insert', id: 'roof', title: '屋檐', before: 'yard-1',
+    steps: [['door', 'mirror', 2, '门', '下雨。'], ['sill', 'score', 3, '窗', '放晴。']] };
+  const first = direct({ version: 1, edits: [edit] })[7].pages[0];
+  assert.equal(first.id, 'roof-door');
+  assert.deepEqual(first.quest, { id: 'roof', title: '屋檐', step: 1, count: 2 });
+  assert.throws(() => direct({ version: 1, edits: [edit, edit] }), /Duplicate/);
+  assert.throws(() => direct({ version: 1, edits: [{ ...edit, steps: [edit.steps[0], edit.steps[0]] }] }), /Duplicate/);
+  const game = new Journey(true);
+  game.execute({ op: 'game.step', frames: 9, input: { x: 1 } });
+  const save = game.export();
+  const rows = walk(game, 1, 'yard');
+  assert.deepEqual(rows.map(r => r.id), chapters[7].pages.map(p => p.id));
+  assert.deepEqual(game.export(), save);
+  assert.throws(() => walk(game, 0, 'no-such-chapter'), /Unknown chapter/);
+});
+
+test('each score is logically determined and both mirror travellers can reach their doors together', () => {
+  const game = new Journey(true);
+  for (const mode of ['score', 'mirror']) for (let challenge = 1; challenge <= 8; challenge++) {
+    for (const { id } of pages.slice(0, 5)) {
+      const value = game.execute({ op: 'test.start', id, override: { mode, challenge } });
+      assert.ok(value.ok);
+      const observation = game.execute({ op: 'game.observe' }).data;
+      const cmds = agent(observation);
+      assert.ok(cmds.length > 0);
+      if (mode === 'mirror') {
+        game.execute(cmds[0]);
+        game.execute({ op: 'game.step', frames: 1, input: { action: true } });
+        assert.deepEqual(game.round.stage, observation.stage);
+      } else {
+        const first = cmds[0].input.tap;
+        const pencil = { op: 'game.step', frames: 1, input: { tap: observation.map.width ** 2 } };
+        game.execute(pencil);
+        game.execute(cmds[0]);
+        assert.equal(game.round.stage.panes[first], 2);
+        game.execute(pencil);
+      }
+      for (const cmd of cmds) game.execute(cmd);
+      assert.equal(game.fraction, 1);
+    }
+  }
+});
+
+test('weekly calendars have solutions for every chapter and difficulty and preserve valid undoable progress', () => {
+  const { plan, agenda } = require('../src/life/calendar');
+  const { level, Round, stageSchema } = require('../src/life/levels');
+  for (let chapter = 0; chapter < chapters.length; chapter++) for (let challenge = 1; challenge <= 8; challenge++) {
+    const base = pages.find(p => p.chapter === chapter);
+    const map = level({ ...base, mode: 'calendar', challenge }, chapter * 71 + challenge * 113);
+    const solution = plan(map.week);
+    assert.ok(solution, `${base.id} rank ${challenge}`);
+    const result = agenda(map.week, solution);
+    assert.equal(result.complete, true, `${base.id} rank ${challenge}`);
+    const round = new Round(map);
+    for (const index of solution.slice(0, -1)) {
+      round.step({ x: 0, y: 0, action: false, tap: index });
+      stageSchema.parse(round.stage);
+    }
+    const copy = new Round(map);
+    copy.stage = stageSchema.parse(JSON.parse(JSON.stringify(round.stage)));
+    assert.deepEqual(copy.stage.shifts, solution.slice(0, -1));
+    copy.step({ x: 0, y: 0, action: false, tap: solution[solution.length - 1] });
+    assert.equal(agenda(map.week, copy.stage.shifts).complete, true, `${base.id} rank ${challenge}`);
+    copy.step({ x: 0, y: 0, action: false, tap: solution[solution.length - 1] });
+    assert.equal(agenda(map.week, copy.stage.shifts).complete, false);
+  }
+  const game = new Journey(true), before = game.export();
+  assert.ok(game.execute({ op: 'test.start', id: pages[0].id, override: { mode: 'calendar', challenge: 6 } }).ok);
+  const { agent } = require('../tools/life-agent.cjs');
+  for (const cmd of agent(game.execute({ op: 'game.observe' }).data)) {
+    if (cmd.op === 'game.step' && cmd.frames > 1) for (let i = 0; i < cmd.frames; i++)
+      assert.ok(game.execute({ ...cmd, frames: 1 }).ok);
+    else assert.ok(game.execute(cmd).ok);
+    if (game.travelling) break;
+  }
+  assert.ok(game.execute({ op: 'test.end' }).ok);
+  assert.deepEqual(game.export(), before);
+});
+
+test('the paper boat uses the visited weather, survives a menu pause and leaves the original save intact', () => {
+  const game = new Journey(true);
+  const call = cmd => {
+    const result = game.execute(cmd);
+    assert.ok(result.ok, result.error?.message);
+    return result.data;
+  };
+  const original = game.export();
+  call({ op: 'test.start', id: 'yard-drain' });
+  const path = agent(call({ op: 'game.observe' }));
+  for (const command of path) call(command);
+  call({ op: 'game.step', frames: 94, input: {} });
+  const state = call({ op: 'game.observe' });
+  assert.equal(state.id, 'yard-album');
+  const items = call({ op: 'game.memories' })[0].items;
+  assert.deepEqual(items.map(i => i.name), ['红瓦', '半截粉笔', '落水管']);
+  assert.equal(state.stage.rain, items.reduce((mask, item, i) => mask | item.weather << i, 0));
+  call({ op: 'game.pause' });
+  call({ op: 'game.resume' });
+  for (const cmd of agent(state)) call(cmd);
+  assert.equal(game.fraction, 1);
+  call({ op: 'test.end' });
+  assert.deepEqual(game.export(), original);
+});
+
+test('thread networks can be solved from visible ends at all eight ranks without touching anchors', () => {
+  const game = new Journey(true);
+  for (const { id } of pages.slice(0, 22)) for (let challenge = 1; challenge <= 8; challenge++) {
+    assert.ok(game.execute({ op: 'test.start', id, override: { mode: 'loom', challenge } }).ok);
+    const state = game.execute({ op: 'game.observe' }).data;
+    const commands = agent(state);
+    assert.ok(commands.length > 0);
+    for (const cmd of commands) {
+      assert.ok(!state.map.loom.fixed.includes(cmd.input.tap));
+      assert.ok(game.execute(cmd).ok);
+      if (game.travelling || game.phase === 'choice') break;
+    }
+    assert.equal(game.fraction, 1, `${id} at rank ${challenge}`);
+  }
+});
+
+test('a player using observations and ordinary input can reach the end, and reload previous choices', () => {
+  const game = new Journey(true);
+  const rows = walk(game, 1);
+  assert.equal(rows.length, pages.length);
+  assert.deepEqual(rows.map(r => r.id), pages.map(p => p.id));
+  assert.equal(game.phase, 'ending');
+  assert.equal(Object.keys(game.decisions).length, chapters.filter(c => c.choice).length);
+  const copy = new Journey(true);
+  copy.import(game.export());
+  assert.equal(copy.phase, 'ending');
+  copy.restore('high-1', true);
+  assert.match(copy.storyLine, /回了信/);
+  assert.equal(copy.unlocked, pages.length - 1);
+  assert.equal(copy.bookmark, 'echo-4');
+  copy.import(copy.export());
+  assert.ok(copy.execute({ op: 'save.return' }).ok);
+  assert.deepEqual(copy.decisions, game.decisions);
+  assert.equal(copy.phase, 'ending');
+  assert.equal(copy.bookmark, undefined);
+  const previous = game.export();
+  const index = previous.order.indexOf('school-2');
+  previous.order.splice(index, 1);
+  delete previous.slots['school-2'];
+  previous.current--;
+  previous.unlocked--;
+  copy.import(previous);
+  assert.equal(copy.page.id, 'echo-4');
+  copy.restore('school-2');
+  assert.equal(copy.phase, 'ready');
+  const corrupt = game.export();
+  delete corrupt.slots['school-2'];
+  assert.throws(() => copy.import(corrupt), /Missing/);
+  assert.equal(copy.page.id, 'school-2');
+});
+
+test('active play includes thinking while rendering sleeps, excluding pause and long absences', () => {
+  let now = 1000;
+  const game = new Journey(false, () => now);
+  game.activity();
+  now += 27000;
+  game.pause(true);
+  now += 123000;
+  assert.equal(game.activeMs, 27000);
+  game.pause(false);
+  game.activity();
+  now += 120000;
+  game.persist();
+  assert.equal(game.activeMs, 117000);
+  const copy = new Journey(false, () => now);
+  copy.import(game.export());
+  now += 60000;
+  assert.equal(copy.activeMs, 117000);
+  assert.equal(copy.elapsed, 0);
+});
+
+test('pause, exact fixed-tick save/restore and preview isolation', () => {
+  const game = new Journey(true);
+  const commands = agent(game.execute({ op: 'game.observe' }).data);
+  for (const cmd of commands) game.execute(cmd);
+  assert.equal(game.state().stage.stars, 1);
+  const save = game.export();
+  game.pause(true);
+  game.execute({ op: 'game.step', frames: 1000, input: { x: -1 } });
+  assert.equal(game.round.tick, 215);
+  const copy = new Journey(true);
+  copy.import(save);
+  game.pause(false);
+  for (const cmd of agent(copy.execute({ op: 'game.observe' }).data)) {
+    assert.deepEqual(game.execute(cmd), copy.execute(cmd));
+  }
+  const bad = structuredClone(save);
+  bad.slots['tide-1'].stage.row = 20000;
+  const prior = copy.state();
+  assert.equal(copy.execute({ op: 'save.import', save: bad }).ok, false);
+  assert.deepEqual(prior, copy.state());
+  assert.equal(copy.execute({ op: 'save.load', id: 'work-1' }).ok, false);
+  const live = new Journey(false);
+  assert.equal(live.execute({ op: 'test.start', id: 'work-1' }).ok, false);
+  assert.equal(live.execute({ op: 'game.step', frames: 50 }).ok, false);
+  assert.equal(live.execute({ op: 'game.input', input: { x: Infinity } }).ok, false);
+  assert.ok(game.execute({ op: 'test.start', id: 'work-1', override: { challenge: 2 } }).ok);
+  assert.equal(game.page.challenge, 2);
+  assert.equal(game.execute({ op: 'save.export' }).ok, false);
+  assert.ok(game.execute({ op: 'test.end' }).ok);
+  assert.equal(game.current, 0);
+  assert.deepEqual(game.export(), copy.export());
+});
+
+test('room and ledger undo, circular input and campaign editing work through the player protocol', () => {
+  const game = new Journey(true);
+  const run = cmd => {
+    const result = game.execute(cmd);
+    assert.ok(result.ok, result.error?.message);
+    return result.data;
+  };
+  const step = input => run({ op: 'game.step', input, frames: 1 });
+  for (const id of ['vows-2', 'debt-1']) {
+    const original = run({ op: 'test.start', id });
+    const first = agent(run({ op: 'game.observe' }))[0];
+    const next = run(first);
+    assert.notDeepEqual(original.stage, next.stage);
+    const undone = step({ action: true });
+    if (id === 'vows-2') assert.deepEqual(original.stage, undone.stage);
+    else assert.equal(undone.stage.allocations.length, 0);
+  }
+  run({ op: 'test.start', id: 'thread-2' });
+  const { map } = run({ op: 'game.observe' });
+  assert.equal(step({ turn: -map.turns[0], action: true }).stage.rings, 1);
+  const { direct } = require('../src/life/story');
+  const draft = require('./story-draft.json');
+  assert.equal(direct(draft)[8].pages[2].id, 'school-letter');
+  assert.throws(() => direct({ version: 1, edits: [draft.edits[1], draft.edits[1]] }), /Duplicate/);
+});
+
+test('tide collisions lead to a clean retry, not an invalid zero-health save', () => {
+  const game = new Journey(true);
+  game.execute({ op: 'game.step', frames: 1, input: { action: true } });
+  for (let i = 0; i < 6500 && !game.travelling; i++) game.step();
+  assert.equal(game.round.health, 0);
+  assert.ok(game.export().slots['tide-1'].health > 0);
+  while (game.travelling) game.step();
+  assert.equal(game.phase, 'ready');
+  assert.equal(game.round.health, 3);
+  assert.equal(game.state().failures, 1);
+});
