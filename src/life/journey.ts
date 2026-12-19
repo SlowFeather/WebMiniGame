@@ -21,6 +21,7 @@ const saveSchema = z.strictObject({
   version: z.literal(1), current: index, unlocked: index, settings: options, elapsed: ticks,
   slots: z.record(pageSchema.shape.id, checkpoint), failures: ticks,
   activeMs: z.number().nonnegative().max(1e12).optional(),
+  pageMs: z.record(pageSchema.shape.id, z.number().nonnegative().max(1e12)).optional(),
   bookmark: checkpoint.optional(),
   memories: z.record(pageSchema.shape.id, z.strictObject({
     rain: z.int().min(0).max(511), found: z.int().min(0).max(9)
@@ -39,6 +40,7 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('capabilities') }),
   z.strictObject({ op: z.literal('game.state') }),
   z.strictObject({ op: z.literal('game.observe') }),
+  z.strictObject({ op: z.literal('game.pacing') }),
   z.strictObject({ op: z.literal('game.story') }),
   z.strictObject({ op: z.literal('game.memories') }),
   z.strictObject({ op: z.literal('game.letters') }),
@@ -47,6 +49,7 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('game.pause') }),
   z.strictObject({ op: z.literal('game.resume') }),
   z.strictObject({ op: z.literal('game.restart') }),
+  z.strictObject({ op: z.literal('game.skip') }),
   z.strictObject({ op: z.literal('game.choose'), option: z.union([z.literal(0), z.literal(1)]) }),
   z.strictObject({ op: z.literal('game.settings'), patch: options.partial() }),
   z.strictObject({ op: z.literal('save.list') }),
@@ -124,6 +127,13 @@ function alignPages(save: Save) {
     memories[id] = m;
   }
   if (save.memories) save.memories = memories;
+  const pageMs: NonNullable<Save['pageMs']> = {};
+  for (const [id, milliseconds] of Object.entries(save.pageMs ?? {})) {
+    const i = positions.get(id);
+    if (i === undefined || i > unlocked) throw Error('Invalid page time');
+    if (!save.revisions || save.revisions[id] === revisions[id]) pageMs[id] = milliseconds;
+  }
+  save.pageMs = pageMs;
   if (bookmark) save.bookmark = bookmark;
   else delete save.bookmark;
   return { ...save, order, current, unlocked, slots, revisions };
@@ -186,10 +196,12 @@ function checkedSave(input: unknown) {
 
 export class Journey {
   private save: Save = { version: 1, current: 0, unlocked: 0, elapsed: 0, slots: {}, failures: 0, order, revisions,
+    pageMs: {},
     settings: { sound: true, reduceMotion: false, assist: false, leftHanded: false } };
   private custom?: StoryPage;
   private original?: Save;
   private lastSample?: number;
+  private samplePageId?: string;
   private activeUntil = 0;
   private retry = false;
   private branch: Slot['choices'] = {};
@@ -221,8 +233,15 @@ export class Journey {
   get bookmark() { return this.save.bookmark?.id; }
   private sample(active: boolean) {
     if (this.driver) return;
-    this.save.activeMs = this.activeMs;
-    this.lastSample = active ? this.clock() : undefined;
+    const now = this.clock();
+    const delta = this.lastSample === undefined ? 0 : Math.max(0, Math.min(now, this.activeUntil) - this.lastSample);
+    this.save.activeMs = (this.save.activeMs ?? 0) + delta;
+    if (delta && this.samplePageId) {
+      const durations = this.save.pageMs ??= {};
+      durations[this.samplePageId] = (durations[this.samplePageId] ?? 0) + delta;
+    }
+    this.lastSample = active ? now : undefined;
+    this.samplePageId = active ? this.page.id : undefined;
   }
   activity() {
     if (this.driver || this.paused || this.phase === 'ending') return;
@@ -368,6 +387,19 @@ export class Journey {
     this.load(order.indexOf(slot.id));
   }
   restart() { this.load(this.current, true, this.custom); }
+  skipCurrent() {
+    if (this.travelling) throw Error('Transition already in progress');
+    if (this.phase === 'ending') throw Error('No next story page');
+    if (this.paused) {
+      this.sample(false);
+      this.paused = false;
+      this.impulse = undefined;
+      this.held = { ...neutral };
+    }
+    if (this.page.choice) this.branch[this.chapter.id] = 0;
+    this.activity();
+    this.transit(false);
+  }
   endPreview() {
     if (!this.original) throw Error('No preview active');
     this.save = this.original;
@@ -509,6 +541,32 @@ export class Journey {
       unlocked: this.unlocked, failures: this.save.failures, choices: this.decisions,
       choice: this.phase === 'choice' ? this.page.choice : undefined, stage: structuredClone(r.stage) };
   }
+  pacing() {
+    const pageMs = { ...this.save.pageMs };
+    if (!this.driver && this.lastSample !== undefined && this.samplePageId) {
+      const now = this.clock();
+      const delta = Math.max(0, Math.min(now, this.activeUntil) - this.lastSample);
+      pageMs[this.samplePageId] = (pageMs[this.samplePageId] ?? 0) + delta;
+    }
+    const durations = pages.map(page => ({
+      id: page.id, title: page.title, chapter: chapters[page.chapter].id, activeMs: pageMs[page.id] ?? 0
+    }));
+    return {
+      source: this.driver ? 'fixed-step-driver' : 'active-player-clock',
+      totalMs: this.driver ? this.save.activeMs ?? 0 : this.activeMs,
+      simulatedMs: this.driver ? this.elapsed * 1000 / 60 : null,
+      pageDurationsAvailable: Object.keys(pageMs).length > 0,
+      chapters: chapters.map((chapter, i) => {
+        const entries = durations.filter(page => pages[positions.get(page.id)!].chapter === i);
+        return {
+          id: chapter.id, title: chapter.title, age: chapter.age, pages: entries.length,
+          trackedPages: entries.filter(page => page.activeMs > 0).length,
+          activeMs: entries.reduce((sum, page) => sum + page.activeMs, 0)
+        };
+      }),
+      pages: durations
+    };
+  }
   execute(value: unknown) {
     const result = api.safeParse(value);
     if (!result.success) return { ok: false, error: { code: 'invalid', message: result.error.issues[0].message } };
@@ -517,6 +575,7 @@ export class Journey {
       switch (cmd.op) {
         case 'capabilities': return { ok: true, data: { version: 1, fps: 60, driver: this.driver,
           commands: api.options.map(a => a.shape.op.value), schema: z.toJSONSchema(api, { reused: 'ref', io: 'input' }) } };
+        case 'game.pacing': return { ok: true, data: this.pacing() };
         case 'game.story': return { ok: true, data: structuredClone(chapters) };
         case 'game.memories': return { ok: true, data: this.memories() };
         case 'game.letters': return { ok: true, data: this.letters };
@@ -532,6 +591,7 @@ export class Journey {
         case 'game.pause': this.pause(true); break;
         case 'game.resume': this.pause(false); break;
         case 'game.restart': this.restart(); break;
+        case 'game.skip': this.skipCurrent(); break;
         case 'game.choose': this.choose(cmd.option); break;
         case 'game.settings': this.configure(cmd.patch); break;
         case 'save.export': return { ok: true, data: this.export() };

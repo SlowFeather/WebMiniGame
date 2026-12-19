@@ -95,6 +95,8 @@ input[type=checkbox]:checked:before{left:17px}
 .bar button{font-size:14px;padding:8px}
 .bar button svg{height:17px;width:17px}
 .bar button:hover{color:#ffc580}
+#skip{width:100%;justify-content:space-between}
+#skip:disabled{cursor:not-allowed;opacity:.45}
 #decision{background:transparent;border:0;box-shadow:none;text-align:center;text-shadow:0 1px 12px #160b29;width:min(580px,88vw)}
 #decision::backdrop{background:#151531ad}
 #decision h2{font:26px/1.65 "STSong","SimSun",serif;margin:18px 0 32px}
@@ -168,6 +170,7 @@ input[type=checkbox]:checked:before{left:17px}
     <label>左手操作<input type="checkbox" id="leftHanded"></label>
     <label>辅助模式<input type="checkbox" id="assist"></label>
   </section>
+  <div><button class="row" id="skip"><i data-icon="chevron-right"></i>跳过当前关卡</button></div>
   <div class="row spread" id="tabs">
     <button id="checkpoints" aria-pressed="true">记忆节点</button>
     <button id="memories" aria-pressed="false">记忆册</button>

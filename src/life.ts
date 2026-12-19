@@ -16,7 +16,7 @@ const set = (id: string, text: string) => {
   const target = el(id);
   if (target.textContent !== text) target.textContent = text;
 };
-createIcons({ nameAttr: 'data-icon', icons: { ChevronUp, Download, Droplet, FolderOpen, Settings, Sparkle, RotateCcw, X } });
+createIcons({ nameAttr: 'data-icon', icons: { ChevronRight, ChevronUp, Download, Droplet, FolderOpen, Settings, Sparkle, RotateCcw, X } });
 el('texture').style.backgroundImage = `url(${require('./life/paper-grain.webp')})`;
 const params = new URLSearchParams(location.search);
 const engine = Engine.instance;
@@ -96,6 +96,7 @@ function drawSlots(album = false) {
   el('checkpoints').setAttribute('aria-pressed', String(!album));
   el('memories').setAttribute('aria-pressed', String(album));
   el('save').hidden = game.preview;
+  el<HTMLButtonElement>('skip').disabled = game.phase === 'ending' || game.travelling;
   if (album) {
     const entries = game.memories();
     const letters = game.letters;
@@ -299,6 +300,7 @@ game.onChange = change;
 el('settings').onclick = () => { reset(); game.pause(true); };
 el('close').onclick = () => game.pause(false);
 el('again').onclick = () => { reset(); game.restart(); };
+el('skip').onclick = () => { reset(); game.skipCurrent(); };
 menu.oncancel = decision.oncancel = e => { e.preventDefault(); game.pause(!game.paused); };
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !menu.open && !decision.open) { e.preventDefault(); reset(); game.pause(true); }

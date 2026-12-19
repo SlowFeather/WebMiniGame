@@ -39,7 +39,9 @@ npm run -s story -- --op schema
 {"op":"test.end"}
 ```
 
-`game.observe` 包含地图、游戏状态、文本、设置、渲染统计；`game.state` 只读动态状态。方向 `x,y` 在 `[-1,1]`，向右、向下为正；`tap` 是行优先的格子编号、信封序号或超立方体顶点。`action` 和 `turn`（弧度）只生效一帧。`game.step` 的 `input:{}` 松开持续方向，省略则沿用上次方向。选择时调用 `game.choose`，`option` 为 0 或 1。`game.restart` 重试当前节。
+`game.observe` 包含地图、游戏状态、文本、设置、渲染统计；`game.state` 只读动态状态。`game.pacing` 返回每章和每节点的本地实际游玩计时；自动测试会标明固定步进模拟时间，不会冒充玩家时长。方向 `x,y` 在 `[-1,1]`，向右、向下为正；`tap` 是行优先的格子编号、信封序号或超立方体顶点。`action` 和 `turn`（弧度）只生效一帧。`game.step` 的 `input:{}` 松开持续方向，省略则沿用上次方向。选择时调用 `game.choose`，`option` 为 0 或 1。`game.restart` 重试当前节；`game.skip` 按正常转场跳过当前关卡，验收时遇到分支自动选第一项，终章不可跳过。游戏设置菜单也提供同一操作。
+
+在游戏设置中导出一份真人游玩存档后，可运行 `npm run -s pace:audit -- aftertide-save.json`，输出相对 22 小时目标的已测活跃时长、章节分布和有计时的节点数。`simulatedMsFromTicks` 单独列出游戏时钟，不能作为真人时长。活跃时长在最近一次输入后最多延续 90 秒，因此长时间停留思考可能被低估；需要真实玩家测试来校准。
 
 `test.start` 可以用 `override` 覆盖除 ID 外的页面字段，`test.end` 恢复原进度。只有驱动会话支持固定步进与测试预览。`save.list`、`save.load`、`save.export`、`save.import` 处理存档。`cli.export`、`cli.import` 按 `name` 操作 `output/playwright` 中的 JSON，编辑器对应场景，游戏对应存档。`cli.capture` 在同一目录输出 PNG。
 

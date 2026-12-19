@@ -1,9 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
-const { Journey } = require('../src/life/journey');
+const { Journey, transitionTicks } = require('../src/life/journey');
 const { pages, chapters } = require('../src/life/story');
 const { agent, walk } = require('../tools/life-agent.cjs');
+const { auditPacing, targetMs } = require('../tools/pacing-audit.cjs');
 
 test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {
   const game = new Journey(true);
@@ -226,16 +227,35 @@ test('active play includes thinking while rendering sleeps, excluding pause and 
   game.pause(true);
   now += 123000;
   assert.equal(game.activeMs, 27000);
+  const firstMeasure = game.execute({ op: 'game.pacing' }).data;
+  assert.equal(firstMeasure.source, 'active-player-clock');
+  assert.equal(firstMeasure.totalMs, 27000);
+  assert.equal(firstMeasure.chapters.find(row => row.id === 'tide').activeMs, 27000);
+  assert.equal(firstMeasure.pages.find(row => row.id === 'tide-1').activeMs, 27000);
   game.pause(false);
   game.activity();
   now += 120000;
   game.persist();
   assert.equal(game.activeMs, 117000);
+  assert.equal(game.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 117000);
   const copy = new Journey(false, () => now);
-  copy.import(game.export());
+  const save = game.export();
+  assert.equal(save.pageMs['tide-1'], 117000);
+  const audit = auditPacing(save);
+  assert.equal(audit.activeMs, 117000);
+  assert.equal(audit.targetMs, targetMs);
+  assert.equal(audit.measuredPages, 1);
+  assert.equal(audit.measurementAvailable, true);
+  assert.equal(audit.simulatedMsFromTicks, 0);
+  copy.import(save);
   now += 60000;
   assert.equal(copy.activeMs, 117000);
   assert.equal(copy.elapsed, 0);
+  assert.equal(copy.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 117000);
+  const legacy = structuredClone(save);
+  delete legacy.pageMs;
+  copy.import(legacy);
+  assert.equal(copy.execute({ op: 'game.pacing' }).data.pageDurationsAvailable, false);
 });
 
 test('pause, exact fixed-tick save/restore and preview isolation', () => {
@@ -269,6 +289,33 @@ test('pause, exact fixed-tick save/restore and preview isolation', () => {
   assert.ok(game.execute({ op: 'test.end' }).ok);
   assert.equal(game.current, 0);
   assert.deepEqual(game.export(), copy.export());
+});
+
+test('skip advances through the standard transition, resumes a paused menu and rejects the ending', () => {
+  const game = new Journey(true);
+  game.execute({ op: 'game.pause' });
+  const skipped = game.execute({ op: 'game.skip' });
+  assert.ok(skipped.ok, skipped.error?.message);
+  assert.equal(game.paused, false);
+  assert.equal(game.travelling, true);
+  game.execute({ op: 'game.step', frames: transitionTicks });
+  assert.equal(game.page.id, 'tide-2');
+  assert.equal(game.current, 1);
+
+  const campaign = new Journey(true), visited = [];
+  for (let i = 0; i < pages.length + 40 && campaign.phase !== 'ending'; i++) {
+    visited.push(campaign.page.id);
+    assert.ok(campaign.execute({ op: 'game.skip' }).ok);
+    campaign.execute({ op: 'game.step', frames: transitionTicks });
+  }
+  assert.equal(campaign.phase, 'ending');
+  assert.equal(new Set(visited).size, pages.length);
+  assert.equal(Object.keys(campaign.decisions).length, chapters.filter(c => c.choice).length);
+  assert.ok(Object.values(campaign.decisions).every(choice => choice === 0));
+
+  const rejected = campaign.execute({ op: 'game.skip' });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error.message, /No next story page/);
 });
 
 test('room and ledger undo, circular input and campaign editing work through the player protocol', () => {

@@ -6,6 +6,7 @@ import { type Journey } from './journey';
 import { random, TAU } from './levels';
 import { dot, fill, linear, ring, spark } from './art';
 import clocktowerUrl from './assets/oldstreet-clocktower.glb';
+import travelerUrl from './assets/aftertide-traveler.glb';
 
 type Point = [number, number, number];
 const gold = '#ffbf63', milk = '#fff4cb', coral = '#ea4c3e', blue = '#254664', teal = '#52d8bd';
@@ -112,20 +113,26 @@ class Pieces {
 
 export async function makeWorld(canvas: HTMLCanvasElement, webgl: boolean, fail: (e: Error) => void) {
   const { view } = await createGame3D({ canvas, backend: webgl ? 'webgl2' : 'auto', quality: 'auto', onError: fail });
-  const towerAsset = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(clocktowerUrl);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const towerAsset = await loader.loadAsync(clocktowerUrl);
   const tower = towerAsset.scene;
+  let traveler: T.Group | undefined;
+  try { traveler = (await loader.loadAsync(travelerUrl)).scene; }
+  catch { traveler = undefined; }
   const modelResources = new Set<{ dispose(): void }>();
-  tower.traverse(object => {
-    const mesh = object as T.Mesh;
-    if (!mesh.isMesh) return;
-    modelResources.add(mesh.geometry);
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      modelResources.add(material);
-      for (const resource of Object.values(material)) {
-        if ((resource as T.Texture)?.isTexture) modelResources.add(resource as T.Texture);
+  for (const model of [tower, traveler].filter((entry): entry is T.Group => !!entry)) {
+    model.traverse(object => {
+      const mesh = object as T.Mesh;
+      if (!mesh.isMesh) return;
+      modelResources.add(mesh.geometry);
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        modelResources.add(material);
+        for (const resource of Object.values(material)) {
+          if ((resource as T.Texture)?.isTexture) modelResources.add(resource as T.Texture);
+        }
       }
-    }
-  });
+    });
+  }
   for (const resource of modelResources) view.own(resource);
   const { scene, camera } = view;
   const pieces = new Pieces(view);
@@ -140,7 +147,18 @@ export async function makeWorld(canvas: HTMLCanvasElement, webgl: boolean, fail:
   view.renderer.shadowMap.enabled = true;
   view.renderer.shadowMap.type = T.PCFShadowMap;
   scene.add(sun, view.own(new T.HemisphereLight('#fff5fe', '#aba4c6', 1.77)));
-  const root = new T.Group(), actor = new T.Group();
+  const root = new T.Group(), actor = new T.Group(), travelerRoot = new T.Group();
+  if (traveler) {
+    travelerRoot.add(traveler);
+    const bounds = new T.Box3().setFromObject(traveler);
+    const size = bounds.getSize(new T.Vector3());
+    const center = bounds.getCenter(new T.Vector3());
+    traveler.position.set(-center.x, -bounds.min.y, -center.z);
+    travelerRoot.scale.setScalar(1.45 / Math.max(0.1, size.y));
+    traveler.traverse(object => {
+      if ((object as T.Mesh).isMesh) object.castShadow = object.receiveShadow = true;
+    });
+  }
   scene.add(root);
   const cells = new Map<number, T.Mesh>();
   const luggage: T.Group[] = [];
@@ -325,20 +343,23 @@ export async function makeWorld(canvas: HTMLCanvasElement, webgl: boolean, fail:
         prop('sphere', i % 2 ? gold : coral, [x, 0.18, z], [0.096, 0.12, 0.096]);
       }
     }
-    const child = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point) =>
-      pieces.put(actor, shape, color, p, s);
     const year = game.page.chapter;
-    const coat = year < 9 ? '#e68c4c' : year < 13 ? '#3c7490' : year < 20 ? coral : '#727484';
-    child('canopy', coat, [0, 0.35, 0], [0.39, 0.43, 0.39]);
-    child('sphere', '#ffd1a2', [0, 0.63, 0], [0.39, 0.41, 0.4]);
-    child('sphere', game.page.chapter >= 19 ? '#efe3cb' : '#332536', [0, 0.71, -0.04], [0.435, 0.39, 0.41]);
-    for (const side of [-1, 1]) {
-      child('post', blue, [side * 0.089, 0.102, 0], [0.085, 0.22, 0.085]);
-      child('sphere', inkColor, [side * 0.075, 0.62, 0.181], [0.035, 0.048, 0.025]);
+    if (traveler) actor.add(travelerRoot);
+    else {
+      const child = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point) =>
+        pieces.put(actor, shape, color, p, s);
+      const coat = year < 9 ? '#e68c4c' : year < 13 ? '#3c7490' : year < 20 ? coral : '#727484';
+      child('canopy', coat, [0, 0.35, 0], [0.39, 0.43, 0.39]);
+      child('sphere', '#ffd1a2', [0, 0.63, 0], [0.39, 0.41, 0.4]);
+      child('sphere', year >= 19 ? '#efe3cb' : '#332536', [0, 0.71, -0.04], [0.435, 0.39, 0.41]);
+      for (const side of [-1, 1]) {
+        child('post', blue, [side * 0.089, 0.102, 0], [0.085, 0.22, 0.085]);
+        child('sphere', inkColor, [side * 0.075, 0.62, 0.181], [0.035, 0.048, 0.025]);
+      }
+      child('post', year >= 19 ? '#907b70' : '#483948', [0.16, 0.77, -0.065], [0.023, year >= 19 ? 0.67 : 0.91, 0.023]);
+      child('cone', year >= 19 ? '#c5aa84' : coral, [0.14, 1.07, -0.08], [0.97, 0.32, 0.97]).rotation.z = 0.21;
+      child('sphere', gold, [0.105, 1.232, -0.08], [0.082, 0.09, 0.082]);
     }
-    child('post', year >= 19 ? '#907b70' : '#483948', [0.16, 0.77, -0.065], [0.023, year >= 19 ? 0.67 : 0.91, 0.023]);
-    child('cone', year >= 19 ? '#c5aa84' : coral, [0.14, 1.07, -0.08], [0.97, 0.32, 0.97]).rotation.z = 0.21;
-    child('sphere', gold, [0.105, 1.232, -0.08], [0.082, 0.09, 0.082]);
     actor.scale.setScalar(year <= 7 ? 0.52 + (year - 6) * 0.1 : year <= 10 ? 0.7 + (year - 8) * 0.08 :
       year <= 17 ? 0.92 : year <= 19 ? 0.86 : 0.77);
     pieces.batch(root, new Set(cells.values()));
