@@ -37,6 +37,10 @@ function run() {
     const game = new Journey(true);
     const rows = walk(game, decisions);
     const byId = new Map(rows.map(row => [row.id, row]));
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i - 1].mode === rows[i].mode)
+        throw Error(`Repeated adjacent mode ${rows[i].mode}: ${rows[i - 1].id} -> ${rows[i].id} on route ${route}`);
+    }
     for (const page of branches) {
       const option = decisions[page.alternate.chapter] ?? 0;
       const expectedMode = option ? page.alternate.mode : page.mode;

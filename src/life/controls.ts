@@ -4,9 +4,14 @@ import { angle, clamp, neutral } from './levels';
 import { albumHit } from './album';
 import { addresses } from './town-art';
 import { calendarCell } from './calendar';
+import { dimension } from './story';
 
-type Pointer = { id: number; x: number; y: number; start: number; moved: boolean; stick: boolean; bearing?: number };
-export function controls(game: Journey, hit: (x: number, y: number) => number | undefined, wake: () => void) {
+type Pointer = {
+  id: number; x: number; y: number; lastX: number;
+  start: number; moved: boolean; stick: boolean; orbit: boolean; bearing?: number
+};
+export function controls(game: Journey, hit: (x: number, y: number) => number | undefined,
+  wake: () => void, rotateView: (deltaX: number) => void = () => {}) {
   const app = document.getElementById('app')!;
   const joystick = document.getElementById('joystick')!;
   const thumb = document.getElementById('thumb')!;
@@ -57,6 +62,14 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     if (!pointer || e.pointerId !== pointer.id) return;
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
     const length = Math.hypot(dx, dy);
+    if (pointer.orbit) {
+      if (length < 4 && !pointer.moved) return;
+      pointer.moved ||= length >= 4;
+      if (pointer.moved) rotateView(e.clientX - pointer.lastX);
+      pointer.lastX = e.clientX;
+      wake();
+      return;
+    }
     const range = joystick.clientWidth * 0.294;
     if (length < 4 && !pointer.stick && !pointer.moved) return;
     pointer.moved ||= length >= 4;
@@ -76,8 +89,10 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     if (blocked() || e.button !== 0 || (e.target as Element).closest('button') || pointer) return;
     const stick = joystick.contains(e.target as Node);
     const rect = joystick.getBoundingClientRect();
-    pointer = { id: e.pointerId, stick, x: stick ? rect.x + rect.width / 2 : e.clientX,
-      y: stick ? rect.y + rect.height / 2 : e.clientY, start: game.round.tick, moved: false };
+    const x = stick ? rect.x + rect.width / 2 : e.clientX;
+    const y = stick ? rect.y + rect.height / 2 : e.clientY;
+    pointer = { id: e.pointerId, stick, x, y, lastX: x, start: game.round.tick,
+      moved: false, orbit: !stick && dimension(game.page.mode) >= 3 };
     if (!stick && game.page.mode === 'knot') pointer.bearing = bearing(e);
     app.setPointerCapture(e.pointerId);
     if (stick) direct(e);
@@ -85,13 +100,14 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
   app.addEventListener('pointermove', direct);
   app.addEventListener('pointerup', e => {
     if (e.pointerId !== pointer?.id) return;
-    const { moved, stick, start, bearing: turn } = pointer;
+    const { moved, stick, start, orbit, bearing: turn } = pointer;
     const swipe = current();
     pointer = undefined;
     vector.x = vector.y = 0;
     thumb.style.transform = '';
     if (blocked()) return;
     if (turn !== undefined && moved) return;
+    if (orbit && moved) return;
     if (moved && !stick && game.round.tick - start < 11) {
       game.swipe(swipe.x, swipe.y);
       push();

@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createGame3D, type Backend, type RenderSystem3D } from '../engine/3d';
+import { createGame3D, createSurface, type Backend, type RenderSystem3D } from '../engine/3d';
 import { type Journey } from './journey';
 import { random, TAU } from './levels';
 import { dot, fill, linear, ring, spark } from './art';
@@ -59,7 +59,7 @@ export function project4(index: number, t: number): Point {
 }
 
 class Pieces {
-  private materials = new Map<string, T.MeshStandardMaterial>();
+  private materials = new Map<string, T.MeshToonMaterial | T.MeshStandardMaterial>();
   private shapes = {
     box: new T.BoxGeometry(), stone: new T.DodecahedronGeometry(0.5),
     cone: new T.ConeGeometry(0.5, 1, 10), post: new T.CylinderGeometry(0.5, 0.5, 1, 16),
@@ -73,10 +73,9 @@ class Pieces {
     const key = color + light;
     let m = this.materials.get(key);
     if (!m) {
-      m = this.view.own(new T.MeshStandardMaterial({
-        color, emissive: light ? color : '#000000', emissiveIntensity: light ? 0.65 : 0,
-        roughness: 0.9, flatShading: true
-      }));
+      m = createSurface(this.view, 'npr', {
+        color, emissive: light ? color : '#000000', emissiveIntensity: light ? 0.65 : 0
+      });
       this.materials.set(key, m);
     }
     return m;
@@ -89,7 +88,8 @@ class Pieces {
     return mesh;
   }
   batch(root: T.Group, dynamic: Set<T.Mesh>) {
-    const batches = new Map<string, T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]>();
+    const batches = new Map<string,
+      T.Mesh<T.BufferGeometry, T.MeshToonMaterial | T.MeshStandardMaterial>[]>();
     for (const obj of root.children) {
       if (!(obj instanceof T.Mesh) || dynamic.has(obj)) continue;
       const key = `${obj.geometry.uuid}/${obj.castShadow}`;
@@ -138,7 +138,7 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   for (const model of [tower, traveler].filter((entry): entry is T.Group => !!entry)) ownModel(model);
   const { scene, camera } = view;
   const pieces = new Pieces(view);
-  const sun = view.own(new T.DirectionalLight('#fff0cb', 2.45));
+  const sun = view.own(new T.DirectionalLight('#fff1dc', 2.05));
   sun.position.set(-5, 12, 6);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(1024);
@@ -148,7 +148,10 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   sun.shadow.bias = -0.0004;
   view.renderer.shadowMap.enabled = true;
   view.renderer.shadowMap.type = T.PCFShadowMap;
-  scene.add(sun, view.own(new T.HemisphereLight('#fff5fe', '#aba4c6', 1.77)));
+  view.renderer.toneMapping = T.ACESFilmicToneMapping;
+  view.renderer.toneMappingExposure = 1.08;
+  scene.add(sun, view.own(new T.HemisphereLight('#fff8f1', '#b1a6bd', 1.72)));
+  scene.fog = new T.Fog('#415276', 19, 48);
   const root = new T.Group(), actor = new T.Group(), travelerRoot = new T.Group();
   if (traveler) {
     travelerRoot.add(traveler);
@@ -169,13 +172,15 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   const links: { a: number; b: number; mesh: T.Mesh }[] = [];
   const points = new Map<number, T.Vector3>();
   const axis = new T.Vector3(0, 1, 0);
+  const focus = new T.Vector3();
+  const cameraOffset = new T.Vector3();
   const keyLight = view.own(new T.PointLight(0xffc986, 1.35, 3));
   scene.add(keyLight);
   let prev = '', size = 0, lastAt = -1;
   let memoryTreeLoading = false, memoryTreeFailed = false;
   const memoryTreeRoot = new T.Group();
   let texture: T.CanvasTexture | undefined;
-  let moved = 0;
+  let moved = 0, viewYaw = 0;
   const start = new T.Vector3();
   const local = new T.Vector3();
   const prop = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point, light = false) =>
@@ -414,8 +419,11 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
       texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
     }
     const prism = s.mode === 'prism';
-    camera.position.set(prism ? 0.35 : -0.09, prism ? 0.32 : map.town ? 1.62 : map.room ? 1.31 : 0.98, 0.88).normalize().multiplyScalar(distance);
-    camera.lookAt(0, prism ? 0 : -0.35, 0);
+    focus.set(0, prism ? 0 : -0.35, 0);
+    cameraOffset.set(prism ? 0.35 : -0.09, prism ? 0.32 : map.town ? 1.62 : map.room ? 1.31 : 0.98, 0.88)
+      .normalize().multiplyScalar(distance).applyAxisAngle(axis, viewYaw);
+    camera.position.copy(focus).add(cameraOffset);
+    camera.lookAt(focus);
     camera.fov = 37;
     camera.updateProjectionMatrix();
     const weather = s.mode === 'crossing' ? s.weather : 0;
@@ -466,6 +474,11 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     keyLight.position.y += 0.85;
     view.invalidate();
   }
+  function rotate(deltaX: number) {
+    if (!Number.isFinite(deltaX) || !canvas.clientWidth) return;
+    viewYaw = (viewYaw - deltaX / canvas.clientWidth * TAU * 0.72) % TAU;
+    view.invalidate();
+  }
   function pick(x: number, y: number) {
     let best = -1, distance = Infinity;
     for (const [i, p] of points) {
@@ -477,6 +490,6 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     }
     return best;
   }
-  return { view, draw, pick };
+  return { view, draw, pick, rotate };
 }
 const inkColor = '#1f2339';

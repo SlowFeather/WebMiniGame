@@ -38,7 +38,7 @@ let now = 0, debt = 0, dirty = true, frames = 0;
 let settle = 0;
 const three = () => dimension(game.page.mode) >= 3;
 const wake = () => { dirty = true; engine.requestFrame(); };
-const reset = controls(game, (x, y) => world?.pick(x, y), wake);
+const reset = controls(game, (x, y) => world?.pick(x, y), wake, deltaX => world?.rotate(deltaX));
 const controlsText = {
   calendar: '排满三项日程，每天不超时，红线两端相依',
   street: '点亮街上的每扇窗',

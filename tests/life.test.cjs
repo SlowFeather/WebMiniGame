@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
 const { Journey, transitionTicks } = require('../src/life/journey');
-const { pages, chapters } = require('../src/life/story');
+const { pages, chapters, resolvePage } = require('../src/life/story');
 const { expectedPacing, targetMs: designTargetMs } = require('../src/life/pacing');
 const { agent, walk } = require('../tools/life-agent.cjs');
 const { auditPacing, targetMs } = require('../tools/pacing-audit.cjs');
@@ -142,6 +142,17 @@ test('route-specific choices resolve every story branch independently', () => {
       selected ? page.alternate.mode : page.mode, page.id);
   }
   assert.throws(() => walk(new Journey(true), { unknown: 1 }), /Unknown choice chapter/);
+});
+
+test('every adjacent level changes gameplay on all choice routes', () => {
+  const choices = chapters.filter(chapter => chapter.choice).map(chapter => chapter.id);
+  for (let route = 0; route < 2 ** choices.length; route++) {
+    const decisions = Object.fromEntries(choices.map((id, bit) =>
+      [id, Math.floor(route / 2 ** bit) % 2]));
+    const rows = pages.map(page => resolvePage(page, decisions));
+    for (let i = 1; i < rows.length; i++)
+      assert.notEqual(rows[i].mode, rows[i - 1].mode, `${rows[i - 1].id} -> ${rows[i].id}, route ${route}`);
+  }
 });
 
 test('quest IDs survive editing and the chapter player restores the exact checkpoint', () => {
