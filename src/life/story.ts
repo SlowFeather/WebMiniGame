@@ -3,8 +3,9 @@ import { itinerary } from './crossing';
 import { roomLayout } from './rooms';
 import { parseRoom } from './household';
 import { wheelLayout } from './tidewheel';
+import { duetScore, ribbonScore } from './lightline';
 
-export const kind = z.enum(['current', 'undertow', 'shoal', 'maze', 'weave', 'knot', 'unwind', 'breath', 'table', 'island', 'prism', 'carry', 'ledger', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar']);
+export const kind = z.enum(['current', 'undertow', 'ribbon', 'duet', 'shoal', 'maze', 'weave', 'knot', 'unwind', 'breath', 'table', 'island', 'prism', 'carry', 'ledger', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar']);
 export type Kind = z.infer<typeof kind>;
 export const pageSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,40}$/),
@@ -14,6 +15,8 @@ export const pageSchema = z.strictObject({
   challenge: z.int().min(1).max(8),
   room: roomLayout.optional(),
   wheel: wheelLayout.optional(),
+  ribbon: ribbonScore.optional(),
+  duet: duetScore.optional(),
   stops: itinerary.optional(),
   source: z.string().regex(/^[a-z][a-z0-9-]{0,40}$/).optional()
 });
@@ -45,8 +48,8 @@ const outline: Chapter[] = [
   chapter('tide', '一粒向光', '微光 · 一维点', [
     ['一线微光', 'current', '一维的潮道里，我是一粒光。跑起来，身后才有了线。', 1],
     ['逆流', 'undertow', '无数相似的光点在回声中追来，海壁一收一放，只给前方留下一线光。', 2],
-    ['潮汐门', 'current', '潮门一扇扇合拢。我学会在它们闭上以前换向，像把自己折成一线。', 3],
-    ['狭海', 'undertow', '穿过最后一道潮门，狭海在两束光相遇时展开。远处有一轮未开口的月，沿着我的方向发光。', 4]
+    ['潮汐门', 'ribbon', '金线在潮水里忽明忽暗。我靠近一寸，它就多亮一寸。线的那头，也有人在拉。', 3],
+    ['狭海', 'duet', '我走两步，另一束光走一步。换过来，海就宽了一点。远处升起一轮未开口的月。', 4]
   ]),
   chapter('sea', '无岸之海', '潮汐深处', [
     ['第二个方向', 'shoal', '线松开了。我第一次可以去别处。', 1],
@@ -249,6 +252,9 @@ export function direct(input: unknown) {
   const albumSources = new Set(books.flatMap(book =>
     book.pages.filter(page => page.mode === 'album' && page.source).map(page => page.source!)));
   for (const book of books) for (const page of book.pages) {
+    for (const mode of ['ribbon', 'duet'] as const)
+      if (page[mode] && page.mode !== mode && page.alternate?.mode !== mode)
+        throw Error(`No ${mode} in ${page.id}`);
     if (page.wheel && page.mode !== 'unwind' && page.alternate?.mode !== 'unwind')
       throw Error(`No tide wheel in ${page.id}`);
     if (page.room) {
@@ -285,7 +291,7 @@ export function resolvePage(page: StoryPage, decisions: Record<string, number>):
   return { ...page, title, line, mode, challenge };
 }
 export function dimension(mode: Kind) {
-  return ['current', 'undertow'].includes(mode) ? 1 :
+  return ['current', 'undertow', 'ribbon', 'duet'].includes(mode) ? 1 :
     ['island', 'carry', 'crossing'].includes(mode) ? 3 : mode === 'prism' ? 4 : 2;
 }
 

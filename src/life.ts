@@ -1,6 +1,6 @@
 import {
   AudioLines, ChevronLeft, ChevronRight, ChevronUp, CircleDot, createElement, createIcons, Download, Droplet, GitFork,
-  FolderOpen, Orbit, RotateCcw, Settings, Sparkle, Undo2, Waves, X, CloudRain, Sun
+  FolderOpen, Orbit, RotateCcw, Settings, Sparkle, Undo2, Waves, X, CloudRain, Sun, Magnet, ArrowLeftRight
 } from 'lucide';
 import { Engine } from './engine/core/Engine';
 import type { Backend } from './engine/3d';
@@ -54,6 +54,7 @@ const controlsText = {
   crossing: '晴时过金桥，雨时过青桥',
   carry: '把物件推上每一道金环', ledger: '把月光分进信封，恰好填满',
   current: '穿过潮门，避开荆棘', undertow: '切换相位，穿过下一道潮门',
+  ribbon: '沿金线滑行，让光环蓄满', duet: '交换步幅，让两粒光各自入环',
   shoal: '吸收微光，靠近月心', maze: '点亮星芒，找到出口',
   unwind: '转动潮盘，借桥换轨，解开星结',
   knot: '让金线的缺口对准上方', breath: '听见雨钟，在回声将落未落时轻点', weave: '熄灭彼此相连的灯',
@@ -329,6 +330,7 @@ function change() {
     crossing: [CloudRain, '变换晴雨'],
     carry: [Undo2, '撤回一步'], ledger: [Undo2, '取回上一笔'],
     current: [Waves, '潮汐护盾'], undertow: [Sparkle, '换相'], shoal: [Waves, '冲刺'],
+    ribbon: [Magnet, '吸附金线'], duet: [ArrowLeftRight, '交换步幅'],
     maze: [Undo2, '回退'], weave: [CircleDot, '拨动'],
     unwind: [Orbit, '沿小桥换轨'],
     knot: [Orbit, '解线'], breath: [AudioLines, '回应'], island: [Undo2, '回退'], prism: [Orbit, '跨越时间'],
@@ -338,7 +340,7 @@ function change() {
   action.hidden = mode === 'table';
   action.title = label; action.setAttribute('aria-label', label);
   el('joystick').style.visibility = mode === 'breath' || mode === 'undertow' ? 'hidden' : 'visible';
-  el('petals').hidden = mode !== 'current' && mode !== 'undertow' && mode !== 'shoal';
+  el('petals').hidden = !['current', 'undertow', 'shoal', 'ribbon'].includes(mode);
   dialogs();
   wake();
 }
@@ -384,6 +386,20 @@ function draw() {
     if (s.done.length === m.houses!.length) goal = '走出旧街';
   }
   if (s.mode === 'current' && game.page.chapter >= 6) goal = '避开来车，收集站台的星光';
+  if (s.mode === 'ribbon') {
+    const charged = s.caught >= m.ribbon!.required;
+    if (r.shield) goal = '金线牵着我';
+    else if (charged) goal = '这一段亮了';
+    el('action').classList.toggle('linked', !!r.shield);
+  }
+  if (s.mode === 'duet') {
+    const score = m.duet!;
+    const mark = score.marks[s.beat];
+    if (s.beat === score.marks.length - 1) goal = '合在同一点，让海展开';
+    else if (mark && (s.beat || s.swapped))
+      goal = `${mark[2] ? '反向' : '同向'} · ${s.swapped ? '金一步，青两步' : '金两步，青一步'}`;
+    el('action').classList.toggle('linked', s.swapped);
+  }
   if (s.mode === 'undertow') {
     const next = m.course!.rows[s.row];
     goal = next ? `${s.phase === next.phase ? '保持' : '切换到'}${next.phase ? '回声相位' : '潮汐相位'} · 穿过下一道门` : '穿过最后一道潮门';
@@ -409,8 +425,9 @@ function draw() {
   }
   if (s.mode === 'carry' && m.room!.bridges.length)
     goal = bridgeOpen(m.room!, s.boxes) ? `桥已升起 · ${goal}` : '点亮一枚金环，让桥升起';
-  set('goal', since >= 352 || game.phase === 'ready' || s.mode === 'street' || s.mode === 'undertow' || s.mode === 'unwind' ? goal : '');
-  el('goal').classList.toggle('opening', game.phase === 'ready' || s.mode === 'street' || s.mode === 'unwind');
+  const opening = game.phase === 'ready' || ['street', 'unwind', 'duet', 'ribbon', 'undertow'].includes(s.mode);
+  set('goal', since >= 352 || opening ? goal : '');
+  el('goal').classList.toggle('opening', opening);
   const progress = clamp(game.fraction, 0, 1);
   el('line').style.width = `${100 * (game.page.part + progress) / game.chapter.pages.length}%`;
   el('action').style.setProperty('--cool', `${(1 - r.cooldown / 235) * 360}deg`);
@@ -425,6 +442,8 @@ function draw() {
     s.mode === 'carry' ? `${s.boxes.filter(i => m.board!.lights.includes(i)).length}/${s.boxes.length}` :
     s.mode === 'ledger' ? `${s.allocations.length}/${m.book!.slips.length}` :
     s.mode === 'current' || s.mode === 'undertow' ? String(s.stars).padStart(2, '0') :
+    s.mode === 'ribbon' ? `${s.stars}/${m.ribbon!.pins.length - 1}` :
+    s.mode === 'duet' ? `${s.beat}/${m.duet!.marks.length}` :
     s.mode === 'shoal' ? `${s.eaten}/${m.quota}` : s.mode === 'maze' ? `${m.board!.lights.length - s.lights.length}/${m.board!.lights.length}` :
     s.mode === 'table' ? `${s.meals}/${m.dishes.length}` : s.mode === 'knot' ? `${s.rings}/${m.turns.length}` :
     s.mode === 'unwind' ? `${m.wheel!.knots.filter((_, i) => s.lit & 1 << i).length}/${m.wheel!.knots.length}` :

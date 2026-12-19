@@ -156,7 +156,7 @@ function cliffs(c: Paint, w: number, h: number, rng: () => number, side: number)
   c.restore();
 }
 
-export function paintValley(c: Paint, w: number, h: number, seed: number) {
+export function paintValley(c: Paint, w: number, h: number, seed: number, needle = true) {
   const rng = random(seed), unit = Math.min(w, h);
   const cx = w * 0.5, horizon = h * 0.415, cy = h * 0.255;
   const radius = Math.min(w * 0.156, h * 0.119);
@@ -174,15 +174,17 @@ export function paintValley(c: Paint, w: number, h: number, seed: number) {
     dot(c, cx + Math.cos(a) * r, cy + Math.sin(a) * r, unit * 0.002, '#e4786626');
   }
   // A tiny needle suspended between the two shorelines.
-  const arch = unit * 0.048;
-  c.save(); c.translate(cx, cy + radius * 0.17);
-  c.beginPath(); c.moveTo(-arch * 0.32, arch * 3); c.lineTo(-arch * 0.32, 0);
-  c.arc(0, 0, arch * 0.32, Math.PI, TAU); c.lineTo(arch * 0.32, arch * 3);
-  stroke(c, '#db725e', Math.max(2, arch * 0.11));
-  c.beginPath(); c.moveTo(0, -arch * 1.9); c.lineTo(0, arch * 3.9);
-  stroke(c, '#fff9dc', 1.5);
-  spark(c, 0, -arch * 0.74, arch * 0.29, '#ff8663');
-  c.restore();
+  if (needle) {
+    const arch = unit * 0.048;
+    c.save(); c.translate(cx, cy + radius * 0.17);
+    c.beginPath(); c.moveTo(-arch * 0.32, arch * 3); c.lineTo(-arch * 0.32, 0);
+    c.arc(0, 0, arch * 0.32, Math.PI, TAU); c.lineTo(arch * 0.32, arch * 3);
+    stroke(c, '#db725e', Math.max(2, arch * 0.11));
+    c.beginPath(); c.moveTo(0, -arch * 1.9); c.lineTo(0, arch * 3.9);
+    stroke(c, '#fff9dc', 1.5);
+    spark(c, 0, -arch * 0.74, arch * 0.29, '#ff8663');
+    c.restore();
+  }
   for (let i = 0; i < 4; i++) {
     const y = horizon - (4 - i) * unit * 0.022;
     c.beginPath(); c.moveTo(0, h);

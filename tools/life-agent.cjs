@@ -106,6 +106,25 @@ function shoal({ map, stage: s, tick, cooldown }) {
   return { x, y, action: !cooldown && hazards.length > 0 && risk(hazards[0]) < 0.07 };
 }
 
+function duet(score, state) {
+  const { stride } = require('../src/life/lightline');
+  const [gold, jade, opposed] = score.marks[state.beat];
+  const queue = [{ ...state, path: [] }];
+  const seen = new Set();
+  for (const current of queue) {
+    if (current.gold === gold && current.jade === jade) return current.path;
+    const token = (current.gold * score.slots + current.jade) * 2 + +current.swapped;
+    if (seen.has(token)) continue;
+    seen.add(token);
+    queue.push({ ...current, swapped: !current.swapped, path: [...current.path, { action: true }] });
+    for (const dir of [-1, 1]) {
+      const [a, b] = stride(score.slots, current.gold, current.jade, current.swapped, opposed, dir);
+      queue.push({ gold: a, jade: b, swapped: current.swapped, path: [...current.path, { tap: +(dir > 0) }] });
+    }
+  }
+  throw Error('No path to the next double seal');
+}
+
 function unwind(wheel, state) {
   const { sectors: n, arcs, across, knots, exit } = wheel;
   const queue = [{ cell: state.cell, lit: state.lit, parent: -1 }];
@@ -228,6 +247,16 @@ function agent(state, sokoban) {
     case 'maze': maze(m, s).forEach(tap); break;
     case 'island': island(m, s).forEach(tap); break;
     case 'weave': weave(m, s).forEach(tap); break;
+    case 'duet': duet(m.duet, s).forEach(input => push(input)); break;
+    case 'ribbon': {
+      const { threadAt } = require('../src/life/lightline');
+      const { duration, speed } = m.ribbon;
+      const frames = Math.min(18, duration - tick);
+      const delta = threadAt(m.ribbon, tick + frames) - s.x;
+      const x = Math.min(1, Math.max(-1, delta / (frames * speed)));
+      push(x || tick ? { x } : { tap: 500 }, frames);
+      break;
+    }
     case 'unwind': unwind(m.wheel, s).forEach(input => push(input)); break;
     case 'shoal': push(shoal(state), 4); break;
     case 'undertow': {

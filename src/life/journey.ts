@@ -10,6 +10,7 @@ import { fitsMirror } from './recording';
 import type { DimensionShift } from './dimension';
 import { agenda } from './calendar';
 import { fitsWheel } from './tidewheel';
+import { fitsDuet, fitsRibbon } from './lightline';
 
 const index = z.int().min(0).max(4095);
 const ticks = z.int().min(0).max(1e8);
@@ -87,6 +88,7 @@ const makeLevel = (page: StoryPage, choices: Slot['choices'] = {}, stored?: Slot
 const order = pages.map(p => p.id);
 const revisions = Object.fromEntries(pages.map(p => [p.id, `${p.mode}:${p.challenge}:${p.stops?.length ?? 0}` +
   (p.wheel ? `:${seedOf(JSON.stringify(p.wheel))}` : '') +
+  (p.ribbon || p.duet ? `:${seedOf(JSON.stringify(p.ribbon ?? p.duet))}` : '') +
   (p.houses ? `:${seedOf(p.houses.map(h => h.id).join(':'))}` : '') +
   (p.alternate ? `:${seedOf(JSON.stringify([p.alternate.chapter, p.alternate.mode, p.alternate.challenge]))}` : '')]));
 const positions = new Map(order.map((id, i) => [id, i]));
@@ -206,6 +208,8 @@ function checkedSave(input: unknown) {
         s.mode === 'ledger' && (s.allocations.length > l.book!.slips.length || balances(l.book!, s).some(n => n < 0)) ||
         s.mode === 'current' && (s.row > l.course!.rows.length || s.stars > s.row || Math.abs(s.x) > 0.84) ||
         s.mode === 'undertow' && (s.row > l.course!.rows.length || s.stars > s.row || s.phase > 1) ||
+        s.mode === 'ribbon' && !fitsRibbon(l.ribbon!, s, slot.tick) ||
+        s.mode === 'duet' && !fitsDuet(l.duet!, s) ||
         s.mode === 'breath' && (s.beats > l.rhythm.beats.length || s.streak > s.beats || s.last > slot.tick) ||
         s.mode === 'weave' && (s.bits >= 2 ** (l.width ** 2) || s.moves.some(i => i >= l.width ** 2)) ||
         s.mode === 'table' && (s.meals > l.dishes.length || s.meals > s.row || Math.abs(s.x) > 0.84) ||
@@ -219,7 +223,7 @@ function checkedSave(input: unknown) {
       throw Error('Invalid checkpoint geometry');
     const complete = s.mode === 'street' ? false : s.mode === 'maze' ? !s.lights.length && s.at === l.board!.target :
       s.mode === 'island' ? progress(l, s) === 1 && s.at === l.board!.target :
-      s.mode === 'shoal' ? done && s.eaten === l.quota : progress(l, s) >= 1;
+      s.mode === 'shoal' ? done && s.eaten === l.quota : progress(l, s, slot.tick) >= 1;
     if (slot.phase !== 'ending' && complete !== done) throw Error('Inconsistent checkpoint phase');
   }
   return parsed;
@@ -326,13 +330,14 @@ export class Journey {
     if (this.impulse || this.held.x || this.held.y || this.held.action || this.held.turn || this.held.tap !== undefined) return true;
     if (this.phase === 'ready') return !this.settings.reduceMotion && ['current', 'undertow', 'prism'].includes(this.page.mode);
     if (this.round.tick < 360 || this.round.hurt || this.round.glow) return true;
+    if (this.round.stage.mode === 'duet') return this.round.stage.slide > 0;
     if (this.page.mode === 'knot') return this.round.stage.mode === 'knot' && this.round.stage.tension > 0;
     if (this.round.stage.mode === 'unwind')
       return !!(this.round.stage.hop || this.round.stage.offset || this.round.stage.coast);
     if (this.round.stage.mode === 'crossing') return this.round.tick < this.round.stage.arrived + 360;
     return !['maze', 'island', 'weave', 'carry', 'ledger', 'loom', 'album', 'score', 'mirror', 'street', 'calendar'].includes(this.page.mode);
   }
-  get fraction() { return progress(this.round.map, this.round.stage); }
+  get fraction() { return progress(this.round.map, this.round.stage, this.round.tick); }
   get storyLine() {
     const { id, line } = this.page;
     const { stage, map } = this.round;
@@ -461,6 +466,8 @@ export class Journey {
     if (override?.mode === 'street' && !pages[i].houses) throw Error('Street previews require houses');
     if (!validDecisions(pages[i], decisions)) throw Error('Preview needs an earlier choice');
     const page = { ...resolvePage(pages[i], decisions), ...override };
+    for (const mode of ['ribbon', 'duet'] as const)
+      if (override?.[mode] && page.mode !== mode) throw Error(`Expected ${mode} mode`);
     if (override?.wheel && page.mode !== 'unwind') throw Error('Wheel overrides require unwind mode');
     if (override?.room) {
       if (page.mode !== 'carry') throw Error('Room overrides require carry mode');
@@ -603,7 +610,7 @@ export class Journey {
   gesture(input: Input) {
     this.activity();
     if (!input.x && !input.y && (this.held.x || this.held.y) && !this.impulse && !this.round.repeat &&
-        ['maze', 'island', 'weave', 'carry', 'ledger', 'prism', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar', 'unwind'].includes(this.page.mode))
+        ['maze', 'island', 'weave', 'carry', 'ledger', 'prism', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar', 'unwind', 'duet'].includes(this.page.mode))
       this.impulse = { x: this.held.x, y: this.held.y, left: 1 };
     this.held = { ...input, action: input.action || this.held.action, tap: input.tap ?? this.held.tap,
       turn: (input.turn ?? 0) + (this.held.turn ?? 0) };

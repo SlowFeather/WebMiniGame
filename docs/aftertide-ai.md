@@ -22,7 +22,7 @@ npm run -s story -- --op schema
 3. `npm run -s story -- --file draft.json` 验证候选文档，并自动通关、存档恢复所有章节选择组合；超过 256 条路线时用 `--max-routes` 显式提高上限。也支持 `--file -` 从标准输入读取整个 JSON。失败退出码非零。仅在确认完整文档后加 `--write`，通过检查后才替换项目内的编辑文档。
 4. `npm run ai:walk` 输出每节使用的输入次数和模拟步数。可用 `npm run ai:walk -- --decisions-file tests/branch-route.json` 按章节指定混合分支；也支持 `--decisions` 直接传 JSON。还可单独验证 `npm run ai:walk -- --chapter yard --choice 1 --json`。自动玩家仅使用关卡观测和正常输入。无显示器的解谜每步可只花一个模拟 tick，统计不能当作真人游玩时长。
 5. `npm run pace:plan` 输出基于玩法类型、难度和分支阅读时间的设计预期；它不是玩家实测。`game.pacing.expected` 和每节点 `expectedMs` 使用同一份规划，`activeMs` 仍只来自真人存档。
-6. `npm test`、`npm run test:story`、`npm run typecheck`、`npm run build` 后跑 `npm run test:editor`、`npm run test:life`、`npm run test:asset`、`npm run test:orbit`、`npm run test:room-view`、`npm run test:world`、`npm run test:calendar`、`npm run test:street` 和 `npm run test:ending`。移动触控示例：`npm run -s ai -- life --size 390x844 --touch --webgl2 --file tests/cli-life.json`。
+6. `npm test`、`npm run test:story`、`npm run typecheck`、`npm run build` 后跑 `npm run test:editor`、`npm run test:life`、`npm run test:asset`、`npm run test:orbit`、`npm run test:wheel`、`npm run test:lightline`、`npm run test:room-view`、`npm run test:world`、`npm run test:calendar`、`npm run test:street` 和 `npm run test:ending`。移动触控示例：`npm run -s ai -- life --size 390x844 --touch --webgl2 --file tests/cli-life.json`。
 
 ## 操作浏览器
 
@@ -47,6 +47,10 @@ npm run -s story -- --op schema
 雨钟关卡在 `game.observe.map.rhythm` 公布确定性曲谱：`beats` 中每拍包含 `period`、目标 `phase` 和 `pitch`，`tolerance` 是命中窗口。曲谱按节点种子生成并循环，首次点击只启动演奏；CLI 自动玩家按公开曲谱敲击。三维章节中，交互板内保留解谜手势，板外拖动调整水平环视。
 
 `thread-4` 的 `unwind` 是回旋潮盘。通过 `page.patch`、`page.insert` 或 `test.start.override` 的 `wheel` 编排盘面，示例见 `src/life/director.json`。`sectors` 为每圈格数（8 至 16），每圈从正下方逆时针编号，内圈起算，格号为 `圈号 * sectors + 格序`。`gaps[r]` 列出第 r 圈中通往下一格的断口，`bridges[r]` 指向同格序的相邻外圈；两者都用圈内格序。`knots`、外圈 `exit` 用格号。初始格 0、星结和出口不得占桥头。无自定义布局时按难度生成。`game.observe.map.wheel` 还返回 `arcs`（能否前进）、`across`（桥对面格号或 -1）、`step`（每格弧度）。`stage.cell` 是当前格，`stage.lit` 按 `knots` 下标记录星结位掩码。用 `input.turn` 旋转，或 A/D 转一格；在桥上轻点或用 `action` 换轨。`npm run test:wheel` 验证真实触摸、键盘、休眠和自动通关。
+
+开篇的 `tide-3` (`ribbon`) 沿变化的光轨滑行。编辑稿的 `ribbon` 定义每段 tick 数 `span` 和归一化弯点 `pins`；两者对应 `threadAt` 的平滑光轨。`game.observe.stage.x` 和 `aim` 是角色位置和指向，`caught` 是当前段贴线 tick，`stars` 是已点亮段数；`map.ribbon` 提供容错、满段阈值和总时长。用手指或鼠标横向指向轨迹，摇杆或 A/D 也能微调，`action` 暂时吸附轨道。
+
+`tide-4` (`duet`) 让同一根输入线控制两粒光。编辑稿的 `duet.slots` 定义格数，`marks` 是按顺序抵达的 `[金光格,青月格,是否反向]` 三元组；第一束光当前走两格、第二束走一格，`action` 交换步幅；`game.observe.map.duet.marks[stage.beat]` 是下一个目标。左右点按或 `input.tap:0|1` 选择方向，`action`（空格）交换步幅；同向或反向的目标会分别按定义判定。两粒光只可在最后一个标记合流。编辑器会预先拒绝不可到达的目标组合。`npm run test:lightline` 验证移动端真实触屏输入、存档规则及待机场景。
 
 在三维棋盘上，`game.observe` 的 `stats.render.projection.tiles` 提供 `{cell,x,y}`，坐标相对视口归一化，随镜头变化。`inFrame` 检查各格中心是否在视口内；`traveler`、`clocktower`、`memoryTree` 表示对应模型已经挂入当前场景。`{"op":"cli.waitFor","path":"stats.render.projection.clocktower","value":true}` 等待观测值（默认 5000 ms），不推进固定步进时钟。`{"op":"cli.tapCell","cell":101}` 点击当前投影位置，沿用 `--touch` 或鼠标，再用 `game.step` 推进一帧检查结果；不同于直接传入 `input.tap`，它会走实际屏幕拾取。
 

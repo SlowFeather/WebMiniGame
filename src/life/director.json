@@ -1,6 +1,14 @@
 {
   "version": 1,
   "edits": [
+    {"op":"page.patch","id":"tide-3","patch":{"ribbon":{
+      "span":138,
+      "pins":[0,42,67,9,-52,-70,5,55,23,-32,60,-55,6,78,5,-72,-28,50,-44,36,70,-15,-72,62,0]
+    }}},
+    {"op":"page.patch","id":"tide-4","patch":{"duet":{
+      "slots":9,
+      "marks":[[4,6,true],[6,2,true],[2,1,false],[5,7,false],[1,6,true],[7,3,true],[3,5,false],[4,4,true]]
+    }}},
     {"op":"street.insert","id":"canal","before":"yard-4","title":"水沟尽头","line":"纸船把我们领到一排小小的门前。敲哪一扇，里面都有人应。","houses":[
       {"id":"kite","name":"风筝铺","letter":"线轴给你。风不来了，就把今天的风慢慢放给明天。","steps":[
         ["loose","maze",3,"树杈","最小的一只风筝翻过墙头，线却一头扎进了纸岛的迷巷。"],

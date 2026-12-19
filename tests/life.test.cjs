@@ -25,7 +25,7 @@ test('life capabilities describe the playable dimensions and AI-safe features', 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.story.dimensions, [1, 2, 3, 4]);
   assert.equal(result.data.story.pages, pages.length);
-  assert.equal(result.data.story.modes.length, 20);
+  assert.equal(result.data.story.modes.length, 22);
   assert.ok(result.data.story.modes.includes('unwind'));
   assert.deepEqual([...new Set(result.data.story.dimensionArc.map(entry => entry.dimension))], [1, 2, 3, 4]);
   assert.ok(result.data.story.dimensionArc.every((entry, i, arc) => !i || entry.dimension >= arc[i - 1].dimension));
@@ -42,7 +42,7 @@ test('the opening identifies the one-dimensional avatar and the distant moon bey
   assert.equal(opening.dimension, 1);
   assert.equal(chapters[0].title, '一粒向光');
   assert.equal(chapters[0].age, '微光 · 一维点');
-  assert.deepEqual(chapters[0].pages.map(page => page.mode), ['current', 'undertow', 'current', 'undertow']);
+  assert.deepEqual(chapters[0].pages.map(page => page.mode), ['current', 'undertow', 'ribbon', 'duet']);
   assert.ok(chapters[0].pages.every(page => require('../src/life/story').dimension(page.mode) === 1));
   assert.match(opening.text, /一维的潮道/);
   assert.match(chapters[0].pages[3].line, /未开口的月/);
@@ -99,8 +99,94 @@ test('phase gates punish the wrong phase and the observation-driven player clear
 
   const game = new Journey(true);
   const rows = walk(game, 0, 'tide');
-  assert.deepEqual(rows.map(row => row.mode), ['current', 'undertow', 'current', 'undertow']);
+  assert.equal(new Set(rows.map(row => row.mode)).size, 4);
   assert.ok(rows.every(row => row.id.startsWith('tide-')));
+});
+
+test('the ribbon rewards time on the line, preserves pointer aim and rejects impossible saves', () => {
+  const game = new Journey(true);
+  for (let n = 0; n < 2; n++) {
+    game.skipCurrent();
+    game.execute({ op: 'game.step', frames: transitionTicks });
+  }
+  const { ribbon } = game.round.map;
+  game.execute({ op: 'game.step', frames: 10, input: { tap: 0 } });
+  assert.equal(game.round.stage.aim, -1);
+  const save = game.export();
+  const copy = new Journey(true);
+  copy.import(save);
+  for (const bad of [{ caught: 11 }, { stars: 1 }, { x: 0.99 }]) {
+    const other = structuredClone(save);
+    Object.assign(other.slots['tide-3'].stage, bad);
+    assert.throws(() => copy.import(other));
+  }
+  const drift = { op: 'game.step', input: {}, frames: ribbon.span - 10 };
+  assert.deepEqual(game.execute(drift), copy.execute(drift));
+  assert.equal(game.round.health, 2);
+  assert.equal(game.round.stage.stars, 0);
+  game.execute({ op: 'game.step', frames: 1, input: { action: true } });
+  assert.equal(game.round.shield, 44);
+  assert.equal(game.round.stage.aim, null);
+  for (let i = 0; !game.travelling && i < 240; i++)
+    for (const cmd of agent(game.execute({ op: 'game.observe' }).data)) assert.ok(game.execute(cmd).ok);
+  assert.equal(game.fraction, 1);
+  assert.equal(game.round.health, 3);
+  assert.equal(game.round.stage.stars, ribbon.pins.length - 2);
+  const legacy = structuredClone(save);
+  legacy.revisions['tide-3'] = 'current:3:0';
+  legacy.slots['tide-3'].stage = { mode: 'current', row: 0, stars: 0, x: 0 };
+  copy.import(legacy);
+  assert.equal(copy.phase, 'ready');
+  assert.equal(copy.round.stage.mode, 'ribbon');
+  assert.deepEqual(copy.export().slots['tide-2'], save.slots['tide-2']);
+});
+
+test('double seals exchange strides, change direction, sleep and merge into the second dimension', () => {
+  const game = new Journey(true);
+  for (let n = 0; n < 3; n++) {
+    game.skipCurrent();
+    game.execute({ op: 'game.step', frames: transitionTicks });
+  }
+  const step = (input, frames = 1) => game.execute({ op: 'game.step', frames, input }).data.stage;
+  const move = () => step({ tap: 1 });
+  assert.equal(move().gold, 2);
+  assert.equal(move().beat, 1);
+  assert.equal(step({ action: true }).swapped, true);
+  assert.equal(move().jade, 4);
+  const restored = new Journey(true);
+  const save = game.export();
+  restored.import(save);
+  assert.deepEqual(restored.round.stage, game.round.stage);
+  for (const bad of [{ gold: 9 }, { beat: 8 }, { fromJade: 10 }, { gold: 6, jade: 2 }]) {
+    const other = structuredClone(save);
+    Object.assign(other.slots['tide-4'].stage, bad);
+    assert.throws(() => restored.import(other));
+  }
+  assert.equal(move().beat, 2);
+  assert.equal(move().jade, 4);
+  step({}, 360);
+  assert.equal(game.continuous, false);
+  for (let i = 0; i < 10 && !game.travelling; i++)
+    for (const cmd of agent(game.execute({ op: 'game.observe' }).data)) assert.ok(game.execute(cmd).ok);
+  assert.equal(game.round.stage.gold, game.round.stage.jade);
+  assert.equal(game.round.stage.beat, game.round.map.duet.marks.length);
+  assert.deepEqual(game.dimensionShift, { from: 1, to: 2, progress: 0 });
+});
+
+test('authored light lines reject impossible corners, premature joins and mismatched overrides', () => {
+  const game = new Journey(true);
+  const preview = override => game.execute({ op: 'test.start', id: 'tide-4', override });
+  for (const mark of [[8, 0, false], [0, 0, true], [1, 1, false], [9, 2, false], [0, 8, true]])
+    assert.equal(preview({ duet: { slots: 9, marks: [mark, [4, 4, true]] } }).ok, false);
+  const ribbon = { pins: [0, -80, 80, 0], span: 96 };
+  assert.equal(preview({ ribbon }).ok, false);
+  assert.equal(preview({ mode: 'ribbon', ribbon: { ...ribbon, span: 80 } }).ok, false);
+  assert.equal(game.preview, false);
+  assert.ok(preview({ mode: 'ribbon', ribbon, challenge: 8 }).ok);
+  for (let i = 0; !game.travelling && i < 30; i++)
+    for (const cmd of agent(game.execute({ op: 'game.observe' }).data)) assert.ok(game.execute(cmd).ok);
+  assert.equal(game.round.stage.stars, 3);
+  assert.ok(game.travelling);
 });
 
 test('every rain chime gets its own chart and the first screen touch only starts the music', () => {
@@ -816,4 +902,33 @@ test('tide collisions lead to a clean retry, not an invalid zero-health save', (
   assert.equal(game.phase, 'ready');
   assert.equal(game.round.health, 3);
   assert.equal(game.state().failures, 1);
+});
+
+test('a fatal hit at the last gate retries normally and advances exactly once with assistance', () => {
+  for (const assist of [false, true]) for (const id of ['tide-1', 'tide-2', 'tide-3']) {
+    const game = new Journey(true);
+    game.selectLevel(id);
+    game.configure({ assist });
+    const r = game.round, s = r.stage;
+    game.step({ x: 1, y: 0, action: false });
+    r.health = 1;
+    if (s.mode === 'ribbon') {
+      r.tick = r.map.ribbon.duration - 1;
+      s.x = 1;
+      s.caught = 0;
+    } else {
+      s.row = r.map.course.rows.length - 1;
+      r.tick = 214 + s.row * r.map.course.spacing;
+      const gate = r.map.course.rows[s.row];
+      if (s.mode === 'current') s.x = (gate.blocked[0] - 1) * 0.76;
+      else s.phase = 1 - gate.phase;
+    }
+    game.step({ x: 0, y: 0, action: false });
+    assert.equal(game.transition, transitionTicks, id);
+    const before = game.current;
+    game.execute({ op: 'game.step', frames: transitionTicks });
+    assert.equal(game.current, before + Number(assist), id);
+    assert.equal(game.state().failures, Number(!assist), id);
+    assert.equal(game.phase, 'ready');
+  }
 });

@@ -12,6 +12,7 @@
     "test:asset": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-asset.json",
     "test:orbit": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-orbit.json",
     "test:wheel": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-wheel.json",
+    "test:lightline": "node tools/ai.cjs life --size 390x844 --touch --file tests/cli-lightline.json",
     "test:room-view": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-room-view.json",
     "test:world": "node tools/ai.cjs life --size 1280x800 --backend webgl2 --file tests/cli-world-desktop.json",
     "test:calendar": "node tools/ai.cjs life --size 390x844 --touch --file tests/cli-calendar.json",

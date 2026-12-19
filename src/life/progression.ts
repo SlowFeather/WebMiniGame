@@ -1,5 +1,6 @@
 import { dimension, storyDimension, type Kind, type StoryPage } from './story';
 import { floorNames, roomMechanics } from './rooms';
+import { defaultDuet, makeRibbon } from './lightline';
 
 export type Progression = {
   label: string;
@@ -13,6 +14,8 @@ export type Progression = {
 const modeNames: Record<Kind, string> = {
   current: '潮流冲刺',
   undertow: '换相冲刺',
+  ribbon: '逐光滑行',
+  duet: '双光合流',
   shoal: '星潮相吸',
   maze: '星光迷宫',
   weave: '拨动织网',
@@ -40,11 +43,13 @@ const dimensionNames: Record<number, string> = {
   4: '四维投影'
 };
 
-function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'houses' | 'room' | 'wheel'>) {
+function expansion(page: StoryPage) {
   const rank = page.challenge;
   switch (page.mode) {
     case 'current': return `穿过 ${22 + rank * 9} 道渐次合拢的潮门`;
     case 'undertow': return `辨认 ${22 + rank * 9} 道潮汐与回声的门`;
+    case 'ribbon': return `贴着金线游过 ${makeRibbon(rank, page.ribbon).pins.length - 1} 段潮弯，借引力收拢微光`;
+    case 'duet': return `交换两粒光的步幅，依次点亮 ${(page.duet ?? defaultDuet).marks.length} 对印记`;
     case 'shoal': return `在 ${22 + rank * 3} 颗游星间收集 ${9 + rank * 4} 束微光`;
     case 'maze': return `${9 + rank * 2}×${9 + rank * 2} 格迷宫，星光目标最多 ${Math.min(5, rank - 1)} 颗`;
     case 'weave': return `${rank <= 2 ? 3 : rank <= 4 ? 4 : 5}×${rank <= 2 ? 3 : rank <= 4 ? 4 : 5} 格织网`;

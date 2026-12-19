@@ -8,6 +8,7 @@ import { album, albumSchema, arrange } from './album';
 import { compose, drift, mirrors, mirrorSchema, scoreSchema, sums } from './recording';
 import { agenda, calendarSchema, weekOf } from './calendar';
 import { escaped, makeWheel, roll, unwindSchema } from './tidewheel';
+import { conduct, defaultDuet, duetStage, follow, makeRibbon, ribbonStage } from './lightline';
 
 export const TAU = Math.PI * 2;
 export const clamp = (x: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, x));
@@ -30,6 +31,7 @@ const grid = { at: counter, path: indices };
 
 export const stageSchema = z.discriminatedUnion('mode', [
   carrySchema, ledgerSchema, crossingSchema, loomSchema, albumSchema, scoreSchema, mirrorSchema, calendarSchema, unwindSchema,
+  ribbonStage, duetStage,
   z.strictObject({ mode: z.literal('street'), at: z.int().min(0).max(5),
     done: z.array(z.int().min(0).max(5)).max(6) }),
   z.strictObject({ mode: z.literal('current'), x: number, row: counter, stars: counter }),
@@ -138,6 +140,8 @@ export function level(page: StoryPage, seed: number) {
   const sheet = mode === 'score' ? compose(rank, rng) : undefined;
   const week = mode === 'calendar' ? weekOf(page.chapter, rank, rng) : undefined;
   const wheel = mode === 'unwind' ? makeWheel(rank, page.wheel) : undefined;
+  const ribbon = mode === 'ribbon' ? makeRibbon(rank, page.ribbon) : undefined;
+  const duet = mode === 'duet' ? page.duet ?? defaultDuet : undefined;
   const pair = mode === 'mirror' ? mirrors(seed, rank) : undefined;
   const width = houses && mode === 'street' ? 3 : board?.width ?? loom?.width ?? sheet?.width ?? pair?.width ?? week?.width ?? (rank <= 2 ? 3 : rank <= 4 ? 4 : 5);
   const course = mode === 'current' ? tide(seed, rank) : mode === 'undertow' ? undertow(seed, rank) : undefined;
@@ -153,7 +157,7 @@ export function level(page: StoryPage, seed: number) {
   const dishes = Array.from({ length: 6 + rank * 3 }, () => Math.floor(rng() * 3));
   const rhythm = makeRhythm(seed, rank);
   return { seed, rank, mode, board, width, course, turns, targets, dishes, room, book, town, loom, memory, sheet, pair, houses, week, rhythm, wheel,
-    quota: 9 + rank * 4, interval: 152 - rank * 10, period: rhythm.beats[0].period };
+    ribbon, duet, quota: 9 + rank * 4, interval: 152 - rank * 10, period: rhythm.beats[0].period };
 }
 export type Level = ReturnType<typeof level>;
 
@@ -204,6 +208,9 @@ export function newStage(l: Level): Stage {
     case 'ledger': return { mode, focus: 0, allocations: [] };
     case 'current': return { mode, x: 0, row: 0, stars: 0 };
     case 'undertow': return { mode, phase: 0, row: 0, stars: 0 };
+    case 'ribbon': return { mode, x: 0, aim: null, caught: 0, stars: 0 };
+    case 'duet': return { mode, gold: 0, jade: l.duet!.slots - 1, swapped: false, beat: 0,
+      fromGold: 0, fromJade: l.duet!.slots - 1, slide: 0 };
     case 'shoal': {
       const cells = Array.from({ length: 22 + 3 * rank }, (_, i) => {
         const a = rng() * TAU, r = 0.22 + rng() * 0.65;
@@ -229,7 +236,7 @@ export function newStage(l: Level): Stage {
   }
 }
 
-export function progress(l: Level, s: Stage) {
+export function progress(l: Level, s: Stage, tick = 0) {
   switch (s.mode) {
     case 'calendar': {
       const { missing } = agenda(l.week!, s.shifts);
@@ -248,6 +255,8 @@ export function progress(l: Level, s: Stage) {
     case 'ledger': return s.allocations.length / l.book!.slips.length;
     case 'current': return s.row / l.course!.rows.length;
     case 'undertow': return s.row / l.course!.rows.length;
+    case 'ribbon': return tick / l.ribbon!.duration;
+    case 'duet': return s.beat / l.duet!.marks.length;
     case 'shoal': return s.eaten / (l.quota + 1);
     case 'maze': return (l.board!.lights.length - s.lights.length) / (l.board!.lights.length + 1);
     case 'island': return (s.path.length - 1) / (l.board!.walls.filter(w => !w).length - 1);
@@ -299,6 +308,14 @@ export class Round {
   }
   private move(dir: number, action: boolean, tap?: number, turn = 0) {
     const s = this.stage, l = this.map;
+    if (s.mode === 'duet') {
+      const d = tap === 0 ? -1 : tap === 1 ? 1 : dir === 0 ? 1 : dir === 2 ? -1 : 0;
+      const result = conduct(l.duet!, s, d, action || dir === 1 || dir === 3);
+      if (result === 'take') this.take();
+      else if (result === 'miss') this.miss(false);
+      else if (result && result !== 'clear') this.sound(result);
+      return result === 'clear';
+    }
     if (s.mode === 'album') {
       const result = arrange(l.memory!, s, dir, action, tap);
       if (result === 'take') this.take();
@@ -466,8 +483,17 @@ export class Round {
     if (this.shield) this.shield--;
     if (this.cooldown) this.cooldown--;
     if (this.glow) this.glow--;
-    if ((s.mode === 'current' || s.mode === 'shoal') && action && !this.cooldown) this.pulse();
+    if ((s.mode === 'current' || s.mode === 'shoal' || s.mode === 'ribbon') && action && !this.cooldown) this.pulse();
     switch (s.mode) {
+      case 'ribbon': {
+        const result = follow(l.ribbon!, s, t, x, tap, !!this.shield);
+        if (result === 'miss') this.miss(true);
+        else if (result === 'take') {
+          this.take();
+          if (s.stars % 5 === 0) this.health = Math.min(3, this.health + 1);
+        }
+        return t === l.ribbon!.duration;
+      }
       case 'current': {
         const course = l.course!;
         s.x = clamp(s.x + x * 0.038, -0.84, 0.84);
@@ -480,7 +506,7 @@ export class Round {
             this.take();
           }
         }
-        return s.row === course.rows.length && this.health > 0;
+        return s.row === course.rows.length;
       }
       case 'undertow': {
         const course = l.course!;
@@ -497,7 +523,7 @@ export class Round {
             this.take();
           }
         }
-        return s.row === course.rows.length && this.health > 0;
+        return s.row === course.rows.length;
       }
       case 'shoal': {
         const stride = (this.shield ? 1.75 : 1) * 0.012 / Math.max(1, Math.hypot(x, y));
@@ -525,7 +551,7 @@ export class Round {
           c.size = 0.019 + 0.014 * Math.abs(Math.cos(t));
         }
         const egg = core(t);
-        return s.eaten >= l.quota && Math.hypot(s.x - egg.x, s.y - egg.y) < 0.145 && this.health > 0;
+        return s.eaten >= l.quota && Math.hypot(s.x - egg.x, s.y - egg.y) < 0.145;
       }
       case 'knot': {
         s.turn = angle(s.turn + (x - y * 0.5) * 0.042 + (input.turn ?? 0));

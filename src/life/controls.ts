@@ -4,6 +4,7 @@ import { angle, clamp, neutral, TAU } from './levels';
 import { albumHit } from './album';
 import { addresses } from './town-art';
 import { calendarCell } from './calendar';
+import { ribbonRadius } from './lightline';
 
 type Pointer = {
   id: number; x: number; y: number; lastX: number;
@@ -62,6 +63,11 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
   };
   function direct(e: PointerEvent) {
     if (!pointer || e.pointerId !== pointer.id) return;
+    if (!pointer.stick && game.page.mode === 'ribbon') {
+      const radius = ribbonRadius(app.clientWidth, app.clientHeight);
+      push(false, Math.round(500 * (1 + clamp((e.clientX - app.clientWidth / 2) / radius))));
+      return;
+    }
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
     const length = Math.hypot(dx, dy);
     if (pointer.orbit) {
@@ -100,7 +106,7 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
       moved: false, orbit: !stick && !onBoard && game.canOrbit };
     if (!stick && onBoard && (game.page.mode === 'knot' || game.page.mode === 'unwind')) pointer.bearing = bearing(e);
     app.setPointerCapture(e.pointerId);
-    if (stick) direct(e);
+    if (stick || game.page.mode === 'ribbon') direct(e);
   });
   app.addEventListener('pointermove', direct);
   app.addEventListener('pointerup', e => {
@@ -111,6 +117,7 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     vector.x = vector.y = 0;
     thumb.style.transform = '';
     if (blocked()) return;
+    if (!stick && game.page.mode === 'ribbon') return;
     if (turn !== undefined && moved) return;
     if (orbit && moved) return;
     if (moved && !stick && game.round.tick - start < 11) {
@@ -123,7 +130,9 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     }
     if (moved || stick) { push(); return; }
     const x = e.clientX, y = e.clientY, { mode, width } = game.round.map;
-    if (mode === 'calendar') {
+    if (mode === 'duet') {
+      push(false, x < app.clientWidth / 2 ? 0 : 1);
+    } else if (mode === 'calendar') {
       const { left, top, size } = boardBox(app.clientWidth, app.clientHeight);
       const shift = game.round.map.week!.roles.findIndex((_, i) => {
         const pos = calendarCell(width, i);

@@ -2,7 +2,8 @@ import { Paint, cream, dot, drop, fill, glow, ink, linear, paintValley, ring, ro
 import { TAU, angle, clamp, core, dishAt, lane, random, rhythmBeat, rowTick, twist, type Round } from './levels';
 import { paintRoom } from './room-art';
 import { paintWheel } from './tidewheel-art';
-import { Journey } from './journey';
+import { paintDuet, paintLightSky, paintRibbon } from './lightline-art';
+import { Journey, transitionTicks } from './journey';
 import { balances } from './household';
 import { spoolNeighbor, traceThread } from './loom';
 import { albumLayout } from './album';
@@ -437,7 +438,8 @@ export class Ocean {
     const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(2450000 / (w * h)));
     const { round, page } = game;
     const city = page.chapter >= 6;
-    const key = `${w}/${h}/${ratio}/${page.chapter}`;
+    const sky = page.chapter === 0 ? page.mode : undefined;
+    const key = `${w}/${h}/${ratio}/${page.chapter}/${sky}`;
     if (transparent) {
       this.key = '';
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
@@ -453,7 +455,8 @@ export class Ocean {
       const painter = cache.getContext('2d')!;
       painter.setTransform(ratio, 0, 0, ratio, 0, 0);
       if (city) townPlate(painter, w, h, page.chapter, 734 + page.chapter * 23);
-      else paintValley(painter, w, h, 734 + page.chapter * 23);
+      else paintValley(painter, w, h, 734 + page.chapter * 23, sky !== 'ribbon' && sky !== 'duet');
+      if (sky === 'undertow' || sky === 'ribbon' || sky === 'duet') paintLightSky(painter, w, h, sky);
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.lineCap = c.lineJoin = 'round';
     }
@@ -466,6 +469,9 @@ export class Ocean {
     }
     if (page.mode === 'current') run(c, w, h, t, round, city);
     else if (page.mode === 'undertow') runUndertow(c, w, h, t, round);
+    else if (page.mode === 'ribbon') paintRibbon(c, w, h, round);
+    else if (page.mode === 'duet') paintDuet(c, w, h, round, game.settings.assist,
+      !game.settings.reduceMotion, game.transition ? transitionTicks - game.transition : 0);
     else {
       const { x, y, size } = boardBox(w, h);
       if (!transparent) { c.fillStyle = '#09193a58'; c.fillRect(0, 0, w, h); }
