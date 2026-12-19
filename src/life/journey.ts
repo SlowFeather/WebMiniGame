@@ -207,7 +207,6 @@ export class Journey {
   private original?: Save;
   private lastSample?: number;
   private samplePageId?: string;
-  private activeUntil = 0;
   private retry = false;
   private branch: Slot['choices'] = {};
   private held: Input = { ...neutral };
@@ -232,14 +231,14 @@ export class Journey {
   get elapsed() { return this.save.elapsed; }
   get activeMs() {
     if (this.driver) return this.elapsed * 1000 / 60;
-    const delta = this.lastSample === undefined ? 0 : Math.max(0, Math.min(this.clock(), this.activeUntil) - this.lastSample);
+    const delta = this.lastSample === undefined ? 0 : Math.max(0, this.clock() - this.lastSample);
     return (this.save.activeMs ?? 0) + delta;
   }
   get bookmark() { return this.save.bookmark?.id; }
   private sample(active: boolean) {
     if (this.driver) return;
     const now = this.clock();
-    const delta = this.lastSample === undefined ? 0 : Math.max(0, Math.min(now, this.activeUntil) - this.lastSample);
+    const delta = this.lastSample === undefined ? 0 : Math.max(0, now - this.lastSample);
     this.save.activeMs = (this.save.activeMs ?? 0) + delta;
     if (delta && this.samplePageId) {
       const durations = this.save.pageMs ??= {};
@@ -251,7 +250,6 @@ export class Journey {
   activity() {
     if (this.driver || this.paused || this.phase === 'ending') return;
     this.sample(true);
-    this.activeUntil = this.clock() + 90000;
   }
   get current() { return this.save.current; }
   get page() { return this.custom ?? resolvePage(pages[this.current], this.branch); }
@@ -465,7 +463,7 @@ export class Journey {
   pause(value: boolean) {
     if (value) this.sample(false);
     this.paused = value;
-    if (!value && this.phase !== 'ready') this.activity();
+    if (!value && this.phase !== 'ending') this.activity();
     this.impulse = undefined;
     this.held = { ...neutral };
     if (value) this.persist();
@@ -612,7 +610,7 @@ export class Journey {
     const pageMs = { ...this.save.pageMs };
     if (!this.driver && this.lastSample !== undefined && this.samplePageId) {
       const now = this.clock();
-      const delta = Math.max(0, Math.min(now, this.activeUntil) - this.lastSample);
+      const delta = Math.max(0, now - this.lastSample);
       pageMs[this.samplePageId] = (pageMs[this.samplePageId] ?? 0) + delta;
     }
     const design = expectedPacing(chapters, pages);

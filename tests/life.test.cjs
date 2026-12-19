@@ -30,6 +30,17 @@ test('life capabilities describe the playable dimensions and AI-safe features', 
   assert.equal(result.data.features.pacingPlan, true);
 });
 
+test('the opening identifies the one-dimensional avatar and the egg beyond the first passage', () => {
+  const game = new Journey(true);
+  const opening = game.execute({ op: 'game.observe' }).data;
+  assert.equal(opening.id, 'tide-1');
+  assert.equal(opening.dimension, 1);
+  assert.equal(chapters[0].title, '一粒向光');
+  assert.equal(chapters[0].age, '精子 · 一维点');
+  assert.match(opening.text, /精子/);
+  assert.match(chapters[0].pages[3].line, /卵子/);
+});
+
 test('design pacing keeps the planned campaign near the 22 hour target without claiming player time', () => {
   const design = expectedPacing(chapters, pages);
   assert.equal(design.targetMs, designTargetMs);
@@ -290,7 +301,7 @@ test('a player using observations and ordinary input can reach the end, and relo
   assert.equal(copy.page.id, 'school-2');
 });
 
-test('active play includes thinking while rendering sleeps, excluding pause and long absences', () => {
+test('active play includes long foreground thinking while excluding paused time', () => {
   let now = 1000;
   const game = new Journey(false, () => now);
   game.activity();
@@ -304,25 +315,27 @@ test('active play includes thinking while rendering sleeps, excluding pause and 
   assert.equal(firstMeasure.chapters.find(row => row.id === 'tide').activeMs, 27000);
   assert.equal(firstMeasure.pages.find(row => row.id === 'tide-1').activeMs, 27000);
   game.pause(false);
-  game.activity();
   now += 120000;
   game.persist();
-  assert.equal(game.activeMs, 117000);
-  assert.equal(game.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 117000);
+  assert.equal(game.activeMs, 147000);
+  assert.equal(game.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 147000);
+  game.pause(true);
+  now += 123000;
+  assert.equal(game.activeMs, 147000);
   const copy = new Journey(false, () => now);
   const save = game.export();
-  assert.equal(save.pageMs['tide-1'], 117000);
+  assert.equal(save.pageMs['tide-1'], 147000);
   const audit = auditPacing(save);
-  assert.equal(audit.activeMs, 117000);
+  assert.equal(audit.activeMs, 147000);
   assert.equal(audit.targetMs, targetMs);
   assert.equal(audit.measuredPages, 1);
   assert.equal(audit.measurementAvailable, true);
   assert.equal(audit.simulatedMsFromTicks, 0);
   copy.import(save);
   now += 60000;
-  assert.equal(copy.activeMs, 117000);
+  assert.equal(copy.activeMs, 147000);
   assert.equal(copy.elapsed, 0);
-  assert.equal(copy.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 117000);
+  assert.equal(copy.execute({ op: 'game.pacing' }).data.pages.find(row => row.id === 'tide-1').activeMs, 147000);
   const legacy = structuredClone(save);
   delete legacy.pageMs;
   copy.import(legacy);

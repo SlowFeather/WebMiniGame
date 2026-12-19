@@ -44,7 +44,7 @@ npm run -s story -- --op schema
 
 `game.levels` 返回全部关卡目录。每项包含章节、玩法、维度、难度、当前/已到达状态，以及 `progression.additions` 的本关新增内容。`game.level.select` 可从设置或 AI 选择任意节点进入验收预览，未解锁节点也可以直接进入；可用 `decisions` 指定此前章节的 0/1 分支。预览不写入正式存档，结束时调用 `game.level.exit`，即可恢复进入前的存档和路线。
 
-在游戏设置中导出一份真人游玩存档后，可运行 `npm run -s pace:audit -- aftertide-save.json`，输出相对 22 小时目标的已测活跃时长、章节分布和有计时的节点数。`simulatedMsFromTicks` 单独列出游戏时钟，不能作为真人时长；`game.pacing.expected`/`npm run pace:plan` 是设计预期，也不能替代真人时长。活跃时长在最近一次输入后最多延续 90 秒，因此长时间停留思考可能被低估；需要真实玩家测试来校准。
+在游戏设置中导出一份真人游玩存档后，可运行 `npm run -s pace:audit -- aftertide-save.json`，输出相对 22 小时目标的已测活跃时长、章节分布和有计时的节点数。`simulatedMsFromTicks` 单独列出游戏时钟，不能作为真人时长；`game.pacing.expected`/`npm run pace:plan` 是设计预期，也不能替代真人时长。活跃时间从游戏打开或继续后开始，只统计前台未暂停时间，因此静止解谜时的思考时间也会计入；切到后台、打开设置暂停或到达结尾时停止。活跃游玩每 30 秒自动存档。仍需真实玩家测试来校准 22 小时目标。
 
 `test.start` 仍可用 `override` 覆盖除 ID 外的页面字段，`test.end` 恢复原进度；`game.level.select` 是不改规则数据的普通验收入口。只有驱动会话支持固定步进与 `test.start` 的测试覆盖。`save.list`、`save.load`、`save.export`、`save.import` 处理存档。`cli.export`、`cli.import` 按 `name` 操作 `output/playwright` 中的 JSON，编辑器对应场景，游戏对应存档。`cli.capture` 在同一目录输出 PNG。
 

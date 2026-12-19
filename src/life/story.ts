@@ -37,11 +37,11 @@ function chapter(id: string, title: string, age: string, scenes: Scene[], choice
 
 // Each page is an independent save point. IDs must remain stable when extending the story.
 const outline: Chapter[] = [
-  chapter('tide', '初潮', '未命名', [
-    ['一线微光', 'current', '那时我只有一个方向。', 1],
-    ['逆流', 'current', '身边有成千上万个我，谁也没有回头。', 2],
-    ['潮汐门', 'current', '远处的光一明一暗，像有人在补一把伞。', 3],
-    ['狭海', 'current', '后来我才知道，那声音叫心跳。', 4]
+  chapter('tide', '一粒向光', '精子 · 一维点', [
+    ['一线微光', 'current', '我被叫作精子；在一维的潮道里，我只是一点向光奔跑的线。', 1],
+    ['逆流', 'current', '无数同样的光点挤在身后，呼吸般收紧的墙只允许我们向前。', 2],
+    ['潮汐门', 'current', '潮门一扇扇合拢。我学会在它们闭上以前换向，像把自己折成一线。', 3],
+    ['狭海', 'current', '穿过最后一扇门，窄道在心跳间展开。远处那颗卵子亮得像月亮。', 4]
   ]),
   chapter('sea', '无岸之海', '子宫', [
     ['第二个方向', 'shoal', '线松开了。我第一次可以去别处。', 1],

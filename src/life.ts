@@ -412,12 +412,16 @@ document.addEventListener('visibilitychange', () => {
     if (!driver && game.phase !== 'ending' && !game.paused) game.pause(true);
   }
 });
-window.addEventListener('pagehide', () => game.persist());
 window.addEventListener('resize', wake);
 engine.setTargetFPS(60);
 engine.registerSystem('Life', new LifeSystem());
+if (!driver) window.setInterval(() => {
+  if (!document.hidden && !game.paused && game.phase !== 'ending') game.persist();
+}, 30000);
+window.addEventListener('pagehide', () => game.persist());
 change();
 game.persist();
+if (!driver && !document.hidden) game.activity();
 engine.start();
 function samplePixels() {
   const canvas = three() ? volume : flat;
