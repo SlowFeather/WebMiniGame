@@ -1,0 +1,19 @@
+[
+  {"op":"test.start","id":"birth-2"},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stats.render.camera.yaw","value":0},
+  {"op":"cli.swipe","from":[0.3,0.51],"to":[0.7,0.51]},
+  {"op":"game.step","frames":1},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stage.x","compare":"gt","value":0},
+  {"op":"cli.assert","path":"stats.render.camera.yaw","value":0},
+  {"op":"cli.swipe","from":[0.3,0.2],"to":[0.7,0.2]},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stats.render.camera.yaw","compare":"lt","value":-0.1},
+  {"op":"cli.assert","path":"stage.x","value":0.038},
+  {"op":"game.camera","yaw":1.2},
+  {"op":"game.observe"},
+  {"op":"cli.assert","path":"stats.render.camera.yaw","value":1.2},
+  {"op":"cli.assert","path":"stage.x","value":0.038},
+  {"op":"test.end"}
+]

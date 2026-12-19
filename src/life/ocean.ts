@@ -1,5 +1,6 @@
 import { Paint, cream, dot, drop, fill, glow, ink, linear, paintValley, ring, rose, sea, spark, stroke, sun } from './art';
-import { TAU, angle, breathPhase, clamp, core, dishAt, lane, random, rowTick, twist, type Round } from './levels';
+import { TAU, angle, clamp, core, dishAt, lane, random, rhythmBeat, rowTick, twist, type Round } from './levels';
+import { paintRoom } from './room-art';
 import { Journey } from './journey';
 import { balances } from './household';
 import { spoolNeighbor, traceThread } from './loom';
@@ -114,6 +115,59 @@ function run(c: Paint, w: number, h: number, t: number, r: Round, city: boolean)
   if (r.glow) ring(c, player.x, player.y, radius * (4 - r.glow / 10), '#ffefac87', 1 + r.glow / 12);
 }
 
+function runUndertow(c: Paint, w: number, h: number, t: number, r: Round) {
+  const s = r.stage;
+  if (s.mode !== 'undertow') return;
+  const { rows, spacing } = r.map.course!;
+  const k = Math.min(w, h);
+  const phaseColors = ['#ffd58b', '#80e5df'];
+  for (let phase = 0; phase < 2; phase++) {
+    c.globalAlpha = phase === s.phase ? 0.85 : 0.25;
+    c.beginPath();
+    for (let j = 0; j <= 70; j++) {
+      const p = j * 0.022;
+      const { x, y } = track(w, h, p, phase ? 0.17 : -0.17, t);
+      c.lineTo(x, y);
+    }
+    stroke(c, phaseColors[phase], phase === s.phase ? 2.4 : 1.1);
+  }
+  c.globalAlpha = 1;
+  const rng = random(811);
+  for (let i = 0; i < 42; i++) {
+    const p = (rng() + t * (0.01 + rng() * 0.025)) % 1.4;
+    const { x, y } = track(w, h, p, (i % 2 ? 1 : -1) * (0.08 + rng() * 0.34), t);
+    spark(c, x, y, k * (0.001 + rng() * 0.003), '#fff0c978');
+  }
+  for (let i = Math.min(rows.length - 1, s.row + 7); i >= s.row; i--) {
+    const remaining = rowTick(i, spacing) - r.tick;
+    const p = 1 - remaining / 480;
+    if (p <= 0.04 || p > 1.47) continue;
+    const gate = rows[i], offset = gate.phase ? 0.17 : -0.17;
+    const { x, y } = track(w, h, p, offset, t);
+    const size = (0.008 + 0.039 * p * p) * k;
+    const active = gate.phase === s.phase;
+    c.globalAlpha = clamp((p - 0.04) * 4, 0, 1) * clamp((1.33 - p) * 5, 0, 1);
+    c.beginPath(); c.ellipse(x, y + size * 0.5, size * 1.2, size * 0.39, 0, 0, TAU);
+    fill(c, '#251e4966');
+    c.beginPath(); c.ellipse(x, y, size, size * 0.56, 0, 0.11, TAU - 0.11);
+    stroke(c, active ? phaseColors[gate.phase] : '#f47f8b', size * 0.12);
+    ring(c, x, y, size * 0.58, '#fff0c9ad', Math.max(1, size * 0.035));
+    dot(c, x + (gate.phase ? 1 : -1) * size * 1.15, y, size * 0.14, phaseColors[gate.phase]);
+    if (gate.star && remaining > 0) {
+      glow(c, x, y, size * 2.1, '#fff09b94');
+      spark(c, x, y, size * 0.48, '#fffce2');
+    }
+  }
+  c.globalAlpha = 1;
+  const player = track(w, h, 1, s.phase ? 0.17 : -0.17, t);
+  const radius = Math.max(10, k * 0.022);
+  if (r.shield) ring(c, player.x, player.y, radius * 2.6, phaseColors[s.phase], 3);
+  glow(c, player.x, player.y, radius * 3, `${phaseColors[s.phase]}99`);
+  ring(c, player.x, player.y, radius * 1.65, phaseColors[s.phase], 2.2);
+  pearl(c, player.x, player.y, radius, t);
+  if (r.glow) ring(c, player.x, player.y, radius * (4 - r.glow / 10), '#ffefac87', 1 + r.glow / 12);
+}
+
 export function boardBox(w: number, h: number) {
   const portrait = w <= 680 && h > 600;
   const size = Math.min(w * 0.87, portrait ? h - 328 : h * 0.669);
@@ -124,6 +178,7 @@ function board(c: Paint, size: number, r: Round, t: number, assist: boolean) {
   const l = r.map, s = r.stage, n = l.width, cell = size / n, d = size / 2;
   const x = (i: number) => (i % n + 0.5) * cell - d;
   const y = (i: number) => (Math.floor(i / n) + 0.5) * cell - d;
+  if (s.mode === 'carry') return paintRoom(c, size, l.room!, s);
   if (s.mode === 'street') return paintStreet(c, size, l.houses!, s);
   if (s.mode === 'calendar') return paintWeek(c, size, l.week!, s, assist);
   if (s.mode === 'score') return paintScore(c, size, l.sheet!, s, assist);
@@ -239,7 +294,7 @@ function board(c: Paint, size: number, r: Round, t: number, assist: boolean) {
       text(book.names[i], x, 0.176, 40, ink);
       text(String(left[i]), x, 0.233, 54, ink);
     }
-    text(stuck ? '这一笔放不下了' : '尚欠', 0, 0.318, 34, stuck ? rose : cream);
+    text(stuck ? '这一束放不下了' : '还差', 0, 0.318, 34, stuck ? rose : cream);
     c.restore();
     return;
   }
@@ -287,6 +342,24 @@ function board(c: Paint, size: number, r: Round, t: number, assist: boolean) {
     }
     return;
   }
+  if (s.mode === 'breath') {
+    const beat = rhythmBeat(l, r.tick);
+    const bell = d * 0.48;
+    c.save();
+    c.translate(0, d * 0.02);
+    ring(c, 0, 0, bell, '#ffd8ad80', 1.5);
+    ring(c, 0, 0, bell * (0.66 + beat.phase * 0.28), '#fff0c9b5', 2.5);
+    for (let i = 0; i < 8; i++) {
+      const a = TAU * i / 8 + t * 0.08;
+      const px = Math.cos(a) * bell * 0.74, py = Math.sin(a) * bell * 0.74;
+      drop(c, px, py, d * 0.065, a, i % 2 ? '#f4897b99' : '#f9c998aa');
+    }
+    ring(c, 0, bell * 0.42, d * 0.075, beat.phase > beat.beat.phase - l.rhythm.tolerance &&
+      beat.phase < beat.beat.phase + l.rhythm.tolerance ? sea : sun, 3);
+    pearl(c, 0, 0, d * 0.105, t);
+    c.restore();
+    return;
+  }
   dot(c, 0, 0, d, linear(c, -d, d, ['#422c5ac7', '#182e50e8', '#145365ea']));
   ring(c, 0, 0, d, '#ffd8ad99', 1.5);
   ring(c, 0, 0, d + 6, '#ffd8ad75');
@@ -331,16 +404,6 @@ function board(c: Paint, size: number, r: Round, t: number, assist: boolean) {
     c.beginPath(); c.moveTo(0, -d); c.lineTo(0, 0); stroke(c, '#fffac965', 2);
     pearl(c, 0, 0, d * 0.103, t);
     ring(c, 0, 0, d * 0.23, sea, 4, -Math.PI / 2, TAU * s.tension - Math.PI / 2);
-  } else if (s.mode === 'breath') {
-    const phase = breathPhase(r.tick, l.period);
-    const aligned = Math.abs(phase - 0.72) < 0.145 - l.rank * 0.008;
-    for (let j = 0; j < 16; j++) {
-      c.rotate(TAU / 16);
-      drop(c, 0, d * (0.22 + 0.31 * phase), d * 0.25, 0.3, j % 2 ? '#f4897b77' : '#f9c99866');
-    }
-    ring(c, 0, 0, d * 0.74, aligned ? sea : '#ffebcf6e', aligned ? 7 : 3);
-    ring(c, 0, 0, d * (0.2 + 0.75 * phase), cream, 2.5);
-    pearl(c, 0, 0, d * 0.09, t);
   } else if (s.mode === 'table') {
     const drawDish = (type: number, x: number, y: number) => {
       if (!type) dot(c, x, y, d * 0.082, cream);
@@ -365,7 +428,7 @@ export class Ocean {
   private key = '';
   private c: Paint;
   constructor(private canvas: HTMLCanvasElement) { this.c = canvas.getContext('2d')!; }
-  draw(game: Journey, t: number) {
+  draw(game: Journey, t: number, transparent = false) {
     const { canvas, c, cache } = this;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
@@ -373,7 +436,15 @@ export class Ocean {
     const { round, page } = game;
     const city = page.chapter >= 6;
     const key = `${w}/${h}/${ratio}/${page.chapter}`;
-    if (this.key !== key) {
+    if (transparent) {
+      this.key = '';
+      if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+        canvas.width = Math.round(w * ratio);
+        canvas.height = Math.round(h * ratio);
+      }
+      c.setTransform(ratio, 0, 0, ratio, 0, 0);
+      c.lineCap = c.lineJoin = 'round';
+    } else if (this.key !== key) {
       this.key = key;
       canvas.width = cache.width = Math.round(w * ratio);
       canvas.height = cache.height = Math.round(h * ratio);
@@ -384,14 +455,18 @@ export class Ocean {
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.lineCap = c.lineJoin = 'round';
     }
-    c.drawImage(cache, 0, 0, w, h);
-    const mood = ['#00000000', '#073f6870', '#53296260', '#b5386655', '#16476370', '#ffec9c2a'][page.chapter]
-      ?? '#00000000';
-    c.fillStyle = mood; c.fillRect(0, 0, w, h);
+    if (transparent) c.clearRect(0, 0, w, h);
+    else {
+      c.drawImage(cache, 0, 0, w, h);
+      const mood = ['#00000000', '#073f6870', '#53296260', '#b5386655', '#16476370', '#ffec9c2a'][page.chapter]
+        ?? '#00000000';
+      c.fillStyle = mood; c.fillRect(0, 0, w, h);
+    }
     if (page.mode === 'current') run(c, w, h, t, round, city);
+    else if (page.mode === 'undertow') runUndertow(c, w, h, t, round);
     else {
       const { x, y, size } = boardBox(w, h);
-      c.fillStyle = '#09193a58'; c.fillRect(0, 0, w, h);
+      if (!transparent) { c.fillStyle = '#09193a58'; c.fillRect(0, 0, w, h); }
       c.save(); c.translate(x, y); board(c, size, round, t, game.settings.assist); c.restore();
     }
     if (round.hurt) {

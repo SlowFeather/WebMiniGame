@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { itinerary } from './crossing';
+import { roomLayout } from './rooms';
+import { parseRoom } from './household';
 
-export const kind = z.enum(['current', 'shoal', 'maze', 'weave', 'knot', 'breath', 'table', 'island', 'prism', 'carry', 'ledger', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar']);
+export const kind = z.enum(['current', 'undertow', 'shoal', 'maze', 'weave', 'knot', 'breath', 'table', 'island', 'prism', 'carry', 'ledger', 'crossing', 'loom', 'album', 'score', 'mirror', 'street', 'calendar']);
 export type Kind = z.infer<typeof kind>;
 export const pageSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,40}$/),
@@ -9,6 +11,7 @@ export const pageSchema = z.strictObject({
   mode: kind,
   line: z.string().min(1).max(95),
   challenge: z.int().min(1).max(8),
+  room: roomLayout.optional(),
   stops: itinerary.optional(),
   source: z.string().regex(/^[a-z][a-z0-9-]{0,40}$/).optional()
 });
@@ -37,15 +40,15 @@ function chapter(id: string, title: string, age: string, scenes: Scene[], choice
 
 // Each page is an independent save point. IDs must remain stable when extending the story.
 const outline: Chapter[] = [
-  chapter('tide', '一粒向光', '精子 · 一维点', [
-    ['一线微光', 'current', '我被叫作精子；在一维的潮道里，我只是一点向光奔跑的线。', 1],
-    ['逆流', 'knot', '无数同样的光点挤在身后，呼吸般收紧的墙只允许我们向前。', 2],
+  chapter('tide', '一粒向光', '微光 · 一维点', [
+    ['一线微光', 'current', '在一维的潮道里，我只是一点向光奔跑的线。', 1],
+    ['逆流', 'undertow', '无数相似的光点在回声中追来，海壁一收一放，只给前方留下一线光。', 2],
     ['潮汐门', 'current', '潮门一扇扇合拢。我学会在它们闭上以前换向，像把自己折成一线。', 3],
-    ['狭海', 'maze', '穿过最后一扇门，窄道在心跳间展开。远处那颗卵子亮得像月亮。', 4]
+    ['狭海', 'undertow', '穿过最后一道潮门，狭海在两束光相遇时展开。远处有一轮未开口的月，沿着我的方向发光。', 4]
   ]),
-  chapter('sea', '无岸之海', '子宫', [
+  chapter('sea', '无岸之海', '潮汐深处', [
     ['第二个方向', 'shoal', '线松开了。我第一次可以去别处。', 1],
-    ['比我更小的星', 'table', '有些星光能住进身体，有些却想把我藏进去。', 2],
+    ['比我更小的星', 'table', '有些星光落进我的影子，有些却想把我藏进更深的夜里。', 2],
     ['漂泊的月亮', 'shoal', '最亮的那一颗，在潮水尽头等我。', 3],
     ['相认', 'mirror', '靠近时，海忽然有了边。', 4]
   ]),
@@ -55,23 +58,23 @@ const outline: Chapter[] = [
     ['两扇窗', 'maze', '一扇窗收留了昨天，另一扇留给明天。', 3],
     ['合页', 'score', '两条路在这里，第一次用了同一个句号。', 4]
   ]),
-  chapter('seed', '小小织机', '胚胎', [
+  chapter('seed', '小小织机', '线团初醒', [
     ['分成两半', 'weave', '睡醒时我成了两个。再睡一觉，成了四个。', 1],
-    ['红线', 'knot', '你在外面穿针。我在里面，试着把自己织好。', 2],
+    ['红线', 'knot', '隔着万千层潮汐，你用光穿针，我在丝线之间学着织好自己。', 2],
     ['第一座桥', 'maze', '一根线从我手边通往你的四季。', 4],
     ['小鼓', 'breath', '我的小鼓，终于追上了你的拍子。', 1]
   ]),
-  chapter('thread', '绕行', '胎动', [
+  chapter('thread', '绕行', '回声潮汐', [
     ['浮岛', 'shoal', '你的笑声落进来，我试着用脚去接。', 3],
-    ['绕颈', 'knot', '翻身时，那条温暖的河绕住了我。', 1],
+    ['潮河打结', 'knot', '我沿着光河翻面，河流忽然绕成了结。', 1],
     ['慢一点', 'mirror', '我不再扯它。轻轻一转，整个世界跟着让路。', 2],
-    ['解开的海', 'knot', '最后一个结松开了。我听到你长长地出了一口气。', 3]
+    ['解开的海', 'knot', '最后一个结松开了。你的肩膀终于落下，像一场拖了很久的雨。', 3]
   ]),
-  chapter('birth', '第一场雨', '出生', [
-    ['门外', 'breath', '一阵比一阵近。海水把我们往两边推。', 2],
+  chapter('birth', '第一场雨', '潮线之外', [
+    ['门外', 'breath', '潮水向两侧退开，门外的天空第一次露出没有名字的颜色。', 2],
     ['破晓', 'current', '所有的路突然朝向同一束光。', 3],
-    ['第一口气', 'breath', '我用一声哭，把这个房间叫醒了。', 3],
-    ['小名', 'weave', '“叫小满吧。来的路上下雨，刚好带了伞。”', 2]
+    ['天窗回响', 'breath', '一声回音落进屋檐，整片雨海都转过身来听。', 3],
+    ['小名', 'weave', '“叫小满吧。你是沿着那场雨来的，刚好带了一把伞。”', 2]
   ]),
   chapter('taste', '一勺春天', '六个月', [
     ['米糊', 'table', '白色的月亮坐在勺子里，吹凉了才肯来。', 1],
@@ -133,11 +136,11 @@ const outline: Chapter[] = [
     ['戒指', 'knot', '我们不用打死结。线的两头都留在手心里。', 4],
     ['喜宴', 'table', '你没舍得穿新鞋，倒把每桌的花都摆好了。', 5]
   ]),
-  chapter('daughter', '另一粒光', '生子', [
+  chapter('daughter', '另一粒光', '伞下的新星', [
     ['两道线', 'shoal', '宇宙里多出一粒小小的光。我忽然想起那片海。', 5],
-    ['陪伴', 'breath', '林澈握紧了我的手。我们一起数到下一次呼吸。', 5],
-    ['黎明三点', 'island', '女儿的第一声哭，把我从孩子变成了大人。', 5],
-    ['轮班', 'table', '奶瓶，手绢，半碗凉饭。夜晚被分成了许多小块。', 6]
+    ['陪伴', 'breath', '林澈握紧了我的手。我们一起数到下一次潮汐回响。', 5],
+    ['黎明三点', 'island', '女儿的第一声回响，把我从被伞庇护的人变成了撑伞的人。', 5],
+    ['轮班', 'table', '一只装着月色的小瓶，几块手绢，半碗凉掉的星河。夜晚被分成了许多小块。', 6]
   ], ['给女儿留下的第一段录音。', '家门口的雨声', '我们两个人的歌']),
   chapter('home', '平常的一天', '中年', [
     ['钥匙', 'ledger', '房贷的期限很长，孩子长大只用了几次换鞋。', 6],
@@ -244,6 +247,10 @@ export function direct(input: unknown) {
   const albumSources = new Set(books.flatMap(book =>
     book.pages.filter(page => page.mode === 'album' && page.source).map(page => page.source!)));
   for (const book of books) for (const page of book.pages) {
+    if (page.room) {
+      if (page.mode !== 'carry' && page.alternate?.mode !== 'carry') throw Error(`No load to carry in ${page.id}`);
+      parseRoom(page.room);
+    }
     if ((page.mode === 'street') !== !!page.houses || page.alternate?.mode === 'street' || page.houses && page.alternate)
       throw Error(`Use street.insert for ${page.id}`);
     if (page.alternate) {
@@ -274,5 +281,12 @@ export function resolvePage(page: StoryPage, decisions: Record<string, number>):
   return { ...page, title, line, mode, challenge };
 }
 export function dimension(mode: Kind) {
-  return mode === 'current' ? 1 : ['island', 'carry', 'crossing'].includes(mode) ? 3 : mode === 'prism' ? 4 : 2;
+  return ['current', 'undertow'].includes(mode) ? 1 :
+    ['island', 'carry', 'crossing'].includes(mode) ? 3 : mode === 'prism' ? 4 : 2;
+}
+
+export function storyDimension(page: Pick<StoryPage, 'chapter'>) {
+  if (page.chapter === 0) return 1;
+  if (page.chapter === chapters.length - 1) return 4;
+  return page.chapter < 5 ? 2 : 3;
 }

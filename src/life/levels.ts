@@ -32,6 +32,7 @@ export const stageSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('street'), at: z.int().min(0).max(5),
     done: z.array(z.int().min(0).max(5)).max(6) }),
   z.strictObject({ mode: z.literal('current'), x: number, row: counter, stars: counter }),
+  z.strictObject({ mode: z.literal('undertow'), phase: z.int().min(0).max(1), row: counter, stars: counter }),
   z.strictObject({ mode: z.literal('shoal'), x: number, y: number, size: number, cells: z.array(cell).max(80), eaten: counter }),
   z.strictObject({ mode: z.literal('maze'), ...grid, lights: indices }),
   z.strictObject({ mode: z.literal('island'), ...grid }),
@@ -44,7 +45,7 @@ export const stageSchema = z.discriminatedUnion('mode', [
 export type Stage = z.infer<typeof stageSchema>;
 export type Input = { x: number; y: number; action: boolean; tap?: number; turn?: number };
 export const neutral: Input = { x: 0, y: 0, action: false };
-export type Cue = 'take' | 'miss' | 'step' | 'pulse' | 'clear' | 'retry' | 'choice';
+export type Cue = 'take' | 'miss' | 'step' | 'pulse' | 'clear' | 'retry' | 'choice' | `chime:${number}`;
 
 // Each blocked row has at least one free lane; successive rows are separated by a full crossing time.
 function tide(seed: number, rank: number) {
@@ -53,7 +54,18 @@ function tide(seed: number, rank: number) {
     const gap = i === 0 ? 2 : Math.floor(rng() * 3);
     const other = rng() < 0.5 ? (gap + 1) % 3 : (gap + 2) % 3;
     const twin = i > 2 && rng() < 0.21 + rank * 0.09;
-    return { gap, blocked: [0, 1, 2].filter(c => c !== gap && (twin || c !== other)), star: i % 4 !== 3 };
+    return { gap, blocked: [0, 1, 2].filter(c => c !== gap && (twin || c !== other)),
+      star: i % 4 !== 3, phase: (i % 2) as 0 | 1 };
+  });
+  return { rows, spacing: 118 - rank * 6 };
+}
+
+function undertow(seed: number, rank: number) {
+  const rng = random(seed);
+  let phase: 0 | 1 = 1;
+  const rows = Array.from({ length: 22 + rank * 9 }, (_, i) => {
+    if (i > 0 && rng() > 0.28) phase = phase ? 0 : 1;
+    return { gap: 1, blocked: [], star: i % 4 !== 3, phase };
   });
   return { rows, spacing: 118 - rank * 6 };
 }
@@ -111,7 +123,7 @@ export function level(page: StoryPage, seed: number) {
   const { mode, challenge: rank } = page;
   const houses = page.houses;
   const rng = random(seed);
-  const room = mode === 'carry' ? roomAt(rank) : undefined;
+  const room = mode === 'carry' ? roomAt(rank, page.room) : undefined;
   const book = mode === 'ledger' ? ledger(rank, rng, page.chapter) : undefined;
   const memory = mode === 'album' ? album(page.stops ?? [['起点', '出发'], ['终点', '回家']], rng) : undefined;
   const town = mode === 'crossing' ? district(seed, rank, page.stops ?? [
@@ -126,15 +138,54 @@ export function level(page: StoryPage, seed: number) {
   const week = mode === 'calendar' ? weekOf(page.chapter, rank, rng) : undefined;
   const pair = mode === 'mirror' ? mirrors(seed, rank) : undefined;
   const width = houses && mode === 'street' ? 3 : board?.width ?? loom?.width ?? sheet?.width ?? pair?.width ?? week?.width ?? (rank <= 2 ? 3 : rank <= 4 ? 4 : 5);
-  const course = mode === 'current' ? tide(seed, rank) : undefined;
+  const course = mode === 'current' ? tide(seed, rank) : mode === 'undertow' ? undertow(seed, rank) : undefined;
   const turns = Array.from({ length: 2 + rank }, (_, i) =>
     (i % 2 === 0 ? 1 : -1) * (1.1 + rng() * 1.9));
-  const targets = Array.from({ length: 4 + rank * 2 }, (_, i) => (i * 7 + rank * 3) % 15 + 1);
+  const prismRng = random(seed ^ 0x4d3a91);
+  const prismOrder = Array.from({ length: 15 }, (_, i) => i + 1);
+  for (let i = prismOrder.length - 1; i > 0; i--) {
+    const j = Math.floor(prismRng() * (i + 1));
+    [prismOrder[i], prismOrder[j]] = [prismOrder[j], prismOrder[i]];
+  }
+  const targets = Array.from({ length: 4 + rank * 2 }, (_, i) => prismOrder[i % prismOrder.length]);
   const dishes = Array.from({ length: 6 + rank * 3 }, () => Math.floor(rng() * 3));
-  return { seed, rank, mode, board, width, course, turns, targets, dishes, room, book, town, loom, memory, sheet, pair, houses, week, quota: 9 + rank * 4,
-    interval: 152 - rank * 10, period: 144 - rank * 7 };
+  const rhythm = makeRhythm(seed, rank);
+  return { seed, rank, mode, board, width, course, turns, targets, dishes, room, book, town, loom, memory, sheet, pair, houses, week, rhythm,
+    quota: 9 + rank * 4, interval: 152 - rank * 10, period: rhythm.beats[0].period };
 }
 export type Level = ReturnType<typeof level>;
+
+export type RhythmBeat = { period: number; phase: number; pitch: number };
+export type Rhythm = { tolerance: number; beats: RhythmBeat[] };
+
+function makeRhythm(seed: number, rank: number): Rhythm {
+  const rng = random(seed ^ 0x5eeda11);
+  const count = 4 + rank * 2;
+  const phases = [0.58, 0.72, 0.84, 0.64, 0.77, 0.51, 0.9, 0.68];
+  const beats = Array.from({ length: count }, (_, i) => ({
+    period: Math.max(72, 144 - rank * 7 + Math.floor((rng() - 0.5) * (12 + rank * 3))),
+    phase: Math.max(0.34, Math.min(0.91, phases[(i + Math.floor(rng() * phases.length)) % phases.length] +
+      (rng() - 0.5) * (0.035 + rank * 0.004))),
+    pitch: [-5, 0, 3, 7, 10, 12][Math.floor(rng() * 6)]
+  }));
+  return { tolerance: Math.max(0.075, 0.145 - rank * 0.008), beats };
+}
+
+export function rhythmBeat(l: Level, tick: number) {
+  const length = l.rhythm.beats.length;
+  const cycleLength = l.rhythm.beats.reduce((sum, beat) => sum + beat.period, 0);
+  const era = Math.floor(tick / cycleLength);
+  const local = tick - era * cycleLength;
+  let start = era * cycleLength;
+  for (let i = 0; i < l.rhythm.beats.length; i++) {
+    const beat = l.rhythm.beats[i];
+    if (local < start - era * cycleLength + beat.period)
+      return { index: i, cycle: era * length + i, start, beat, phase: (tick - start) / beat.period };
+    start += beat.period;
+  }
+  const last = l.rhythm.beats[l.rhythm.beats.length - 1];
+  return { index: length - 1, cycle: era * length + length - 1, start, beat: last, phase: 1 };
+}
 
 export function newStage(l: Level): Stage {
   const rng = random(l.seed);
@@ -147,9 +198,10 @@ export function newStage(l: Level): Stage {
     case 'album': return { mode, focus: 0, chosen: [], rain: 0, weather: 0 };
     case 'loom': return { mode, at: l.loom!.origin, spools: [...l.loom!.spools], moves: 0 };
     case 'crossing': return { mode, at: board!.root, weather: 0, found: 0, moves: 0, arrived: 0, rain: 0 };
-    case 'carry': return { mode, at: board!.root, boxes: [...l.room!.state.boxes], history: [] };
+    case 'carry': return { mode, layout: l.room!.layout, at: board!.root, boxes: [...l.room!.state.boxes], history: [] };
     case 'ledger': return { mode, focus: 0, allocations: [] };
     case 'current': return { mode, x: 0, row: 0, stars: 0 };
+    case 'undertow': return { mode, phase: 0, row: 0, stars: 0 };
     case 'shoal': {
       const cells = Array.from({ length: 22 + 3 * rank }, (_, i) => {
         const a = rng() * TAU, r = 0.22 + rng() * 0.65;
@@ -192,12 +244,13 @@ export function progress(l: Level, s: Stage) {
     case 'carry': return s.boxes.filter(i => l.board!.lights.includes(i)).length / s.boxes.length;
     case 'ledger': return s.allocations.length / l.book!.slips.length;
     case 'current': return s.row / l.course!.rows.length;
+    case 'undertow': return s.row / l.course!.rows.length;
     case 'shoal': return s.eaten / (l.quota + 1);
     case 'maze': return (l.board!.lights.length - s.lights.length) / (l.board!.lights.length + 1);
     case 'island': return (s.path.length - 1) / (l.board!.walls.filter(w => !w).length - 1);
     case 'knot': return s.rings / l.turns.length;
     case 'weave': return 1 - (s.bits.toString(2).split('1').length - 1) / (l.width * l.width);
-    case 'breath': return s.beats / (4 + l.rank * 2);
+    case 'breath': return s.beats / l.rhythm.beats.length;
     case 'table': return s.meals / l.dishes.length;
     case 'prism': return 1 - s.lights.length / l.targets.length;
   }
@@ -415,6 +468,23 @@ export class Round {
         }
         return s.row === course.rows.length && this.health > 0;
       }
+      case 'undertow': {
+        const course = l.course!;
+        if (action) {
+          s.phase = s.phase ? 0 : 1;
+          this.sound('pulse');
+        }
+        if (t >= rowTick(s.row, course.spacing)) {
+          const gate = course.rows[s.row++];
+          if (s.phase !== gate.phase) this.miss(true);
+          else if (gate.star) {
+            s.stars++;
+            if (s.stars % 7 === 0) this.health = Math.min(3, this.health + 1);
+            this.take();
+          }
+        }
+        return s.row === course.rows.length && this.health > 0;
+      }
       case 'shoal': {
         const stride = (this.shield ? 1.75 : 1) * 0.012 / Math.max(1, Math.hypot(x, y));
         s.x += stride * x;
@@ -452,14 +522,15 @@ export class Round {
         return s.rings === l.turns.length;
       }
       case 'breath': {
-        const beat = Math.floor(t / l.period);
-        if (action && s.last !== beat) {
-          s.last = beat;
-          if (Math.abs(breathPhase(t, l.period) - 0.72) < 0.145 - l.rank * 0.008) {
-            s.beats++; s.streak++; this.take();
+        const current = rhythmBeat(l, t);
+        if (action && s.last !== current.cycle) {
+          s.last = current.cycle;
+          if (Math.abs(current.phase - current.beat.phase) < l.rhythm.tolerance) {
+            s.beats++; s.streak++; this.glow = 26;
+            this.sound(`chime:${current.beat.pitch}`);
           } else { s.streak = 0; this.miss(false); }
         }
-        return s.beats >= 4 + l.rank * 2;
+        return s.beats >= l.rhythm.beats.length;
       }
       case 'table': {
         s.x = clamp(s.x + x * 0.037, -0.84, 0.84);

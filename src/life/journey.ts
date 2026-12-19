@@ -1,17 +1,20 @@
 import { z } from 'zod';
-import { baseOrder, chapters, dimension, pages, pageSchema, resolvePage, type StoryPage } from './story';
+import { baseOrder, chapters, dimension, pages, pageSchema, resolvePage, storyDimension, type StoryPage } from './story';
 import { expectedPageMs, expectedPacing } from './pacing';
 import { progressionFor } from './progression';
-import { type Cue, type Input, level, neutral, progress, Round, stageSchema } from './levels';
-import { balances, fitsRoom } from './household';
+import { angle, type Cue, type Input, level, neutral, progress, Round, stageSchema } from './levels';
+import { balances, fitsRoom, parseRoom, roomAt } from './household';
+import { arrows, bridgeOpen, floorNames } from './rooms';
 import { fitsLoom } from './loom';
 import { fitsMirror } from './recording';
+import type { DimensionShift } from './dimension';
 import { agenda } from './calendar';
 
 const index = z.int().min(0).max(4095);
 const ticks = z.int().min(0).max(1e8);
 const options = z.strictObject({
-  sound: z.boolean(), reduceMotion: z.boolean(), assist: z.boolean(), leftHanded: z.boolean()
+  sound: z.boolean(), reduceMotion: z.boolean(), assist: z.boolean(), leftHanded: z.boolean(),
+  flatRooms: z.boolean().optional()
 });
 const choices = z.record(z.string().max(40), z.union([z.literal(0), z.literal(1)]));
 const checkpoint = z.strictObject({
@@ -57,6 +60,7 @@ const api = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('game.level.select'), id: z.string(), decisions: choices.optional() }),
   z.strictObject({ op: z.literal('game.level.exit') }),
   z.strictObject({ op: z.literal('game.settings'), patch: options.partial() }),
+  z.strictObject({ op: z.literal('game.camera'), yaw: z.number().min(-Math.PI).max(Math.PI) }),
   z.strictObject({ op: z.literal('save.list') }),
   z.strictObject({ op: z.literal('save.return') }),
   z.strictObject({ op: z.literal('save.load'), id: z.string(), restart: z.boolean().optional() }),
@@ -73,8 +77,10 @@ function seedOf(id: string) {
   for (const c of id) seed = Math.imul(seed, 33) ^ c.charCodeAt(0);
   return seed >>> 0;
 }
-const makeLevel = (page: StoryPage, choices: Slot['choices'] = {}) => {
+const makeLevel = (page: StoryPage, choices: Slot['choices'] = {}, stored?: Slot['stage']) => {
   const earlier = chapters.slice(0, page.chapter).filter(c => c.choice).map(c => choices[c.id] ?? 0);
+  if (stored?.mode === 'carry' && stored.layout === roomAt(page.challenge).layout)
+    page = { ...page, room: undefined };
   return level(page, seedOf(page.mode === 'crossing' ? page.id + ':' + earlier.join('') : page.id));
 };
 const order = pages.map(p => p.id);
@@ -91,6 +97,19 @@ function blank(page: StoryPage, branch: Slot['choices']): Slot {
   const { stage } = new Round(makeLevel(page, branch));
   return { id, stage, tick: 0, phase: 'ready', health: 3, shield: 0, cooldown: 0,
     hurt: 0, glow: 0, repeat: 0, lastDirection: -1, choices: { ...branch } };
+}
+function alignRoom(page: StoryPage, slot: Slot) {
+  if (page.mode !== 'carry' || slot.stage.mode !== 'carry') return slot;
+  const current = roomAt(page.challenge, page.room).layout;
+  const classic = roomAt(page.challenge).layout;
+  // In-progress pre-layout saves finish on their original floor, including the undo stack.
+  if (slot.tick && (!slot.stage.layout || slot.stage.layout === classic)) slot.stage.layout = classic;
+  else if (slot.stage.layout !== current) {
+    const replacement = blank(page, slot.choices);
+    if (slot.unvisited) replacement.unvisited = true;
+    return replacement;
+  }
+  return slot;
 }
 function alignPages(save: Save) {
   const old = save.order ?? baseOrder;
@@ -112,7 +131,7 @@ function alignPages(save: Save) {
     if (!slot || changed) {
       slots[id] = blank(page, branch);
       if (page.address && (!slot || slot.unvisited)) slots[id].unvisited = true;
-    } else slots[id] = slot;
+    } else slots[id] = alignRoom(page, slot);
   }
   let bookmark = save.bookmark;
   if (bookmark && save.revisions && save.revisions[bookmark.id] !== revisions[bookmark.id]) {
@@ -123,6 +142,8 @@ function alignPages(save: Save) {
       bookmark = blank(page, bookmark.choices);
     }
   }
+  if (bookmark && positions.has(bookmark.id))
+    bookmark = alignRoom(resolvePage(pages[positions.get(bookmark.id)!], bookmark.choices), bookmark);
   const memories: Save['memories'] = {};
   for (const [id, m] of Object.entries(save.memories ?? {})) {
     if (save.revisions && save.revisions[id] !== revisions[id]) continue;
@@ -154,7 +175,7 @@ function checkedSave(input: unknown) {
     if (slot.unvisited && (!page.address || i === parsed.current || slot.phase !== 'ready') ||
         slot.stage.mode !== page.mode || !validDecisions(page, slot.choices) ||
         (slot.phase === 'choice' && !page.choice) || (slot.phase === 'ending' && i !== pages.length - 1)) throw Error('Invalid node');
-    const l = makeLevel(page, slot.choices), s = slot.stage;
+    const l = makeLevel(page, slot.choices, slot.stage), s = slot.stage;
     const done = slot.phase === 'choice' || slot.phase === 'ending';
     if ('at' in s) {
       const max = s.mode === 'prism' ? 16 : l.width ** 2;
@@ -181,7 +202,8 @@ function checkedSave(input: unknown) {
         s.mode === 'carry' && !fitsRoom(l.room!, s) ||
         s.mode === 'ledger' && (s.allocations.length > l.book!.slips.length || balances(l.book!, s).some(n => n < 0)) ||
         s.mode === 'current' && (s.row > l.course!.rows.length || s.stars > s.row || Math.abs(s.x) > 0.84) ||
-        s.mode === 'breath' && (s.beats > 4 + l.rank * 2 || s.streak > s.beats || s.last > Math.floor(slot.tick / l.period)) ||
+        s.mode === 'undertow' && (s.row > l.course!.rows.length || s.stars > s.row || s.phase > 1) ||
+        s.mode === 'breath' && (s.beats > l.rhythm.beats.length || s.streak > s.beats || s.last > slot.tick) ||
         s.mode === 'weave' && (s.bits >= 2 ** (l.width ** 2) || s.moves.some(i => i >= l.width ** 2)) ||
         s.mode === 'table' && (s.meals > l.dishes.length || s.meals > s.row || Math.abs(s.x) > 0.84) ||
         s.mode === 'knot' && (s.rings > l.turns.length || s.tension < 0 || s.tension >= 1 || Math.abs(s.turn) > Math.PI) ||
@@ -209,6 +231,7 @@ export class Journey {
   private samplePageId?: string;
   private retry = false;
   private branch: Slot['choices'] = {};
+  private yaw = 0;
   private held: Input = { ...neutral };
   private impulse?: { x: number; y: number; left: number };
   readonly driver: boolean;
@@ -270,17 +293,33 @@ export class Journey {
     });
   }
   get chapter() { return chapters[this.page.chapter]; }
+  get flatRoom() { return this.page.mode === 'carry' && !!this.settings.flatRooms; }
+  get canOrbit() { return !this.flatRoom && (dimension(this.page.mode) >= 3 || storyDimension(this.page) >= 3); }
+  get cameraYaw() { return this.yaw; }
+  rotateCamera(delta: number) {
+    if (this.canOrbit && Number.isFinite(delta)) this.yaw = angle(this.yaw + delta);
+  }
   get decisions() { return { ...this.branch }; }
   get progression() {
     const sequence = pages.map(page => resolvePage(page, this.branch));
     return progressionFor(this.page, this.current, sequence);
   }
   get travelling() { return this.transition > 0; }
+  get dimensionShift(): DimensionShift | undefined {
+    if (!this.travelling || this.retry) return;
+    const switched = this.transition <= transitionTicks / 2;
+    const fromIndex = switched ? this.current - 1 : this.current;
+    const toIndex = switched ? this.current : this.current + 1;
+    if (fromIndex < 0 || toIndex >= pages.length) return;
+    const from = storyDimension(this.pageAt(fromIndex));
+    const to = storyDimension(this.pageAt(toIndex));
+    return to > from ? { from, to, progress: (transitionTicks - this.transition) / transitionTicks } : undefined;
+  }
   get continuous() {
     if (this.travelling) return true;
     if (this.phase === 'choice' || this.phase === 'ending') return false;
     if (this.impulse || this.held.x || this.held.y || this.held.action || this.held.turn || this.held.tap !== undefined) return true;
-    if (this.phase === 'ready') return !this.settings.reduceMotion && ['current', 'prism'].includes(this.page.mode);
+    if (this.phase === 'ready') return !this.settings.reduceMotion && ['current', 'undertow', 'prism'].includes(this.page.mode);
     if (this.round.tick < 360 || this.round.hurt || this.round.glow) return true;
     if (this.page.mode === 'knot') return this.round.stage.mode === 'knot' && this.round.stage.tension > 0;
     if (this.round.stage.mode === 'crossing') return this.round.tick < this.round.stage.arrived + 360;
@@ -309,8 +348,8 @@ export class Journey {
       default: return line;
     }
   }
-  private fresh() {
-    const round = new Round(makeLevel(this.page, this.branch), cue => this.onCue(cue));
+  private fresh(stored?: Slot['stage']) {
+    const round = new Round(makeLevel(this.page, this.branch, stored), cue => this.onCue(cue));
     if (round.stage.mode === 'album') {
       const id = this.page.source ?? '';
       const origin = this.save.slots[id]?.stage;
@@ -356,11 +395,12 @@ export class Journey {
     this.load(this.save.current);
   }
   private load(i: number, restart = false, custom?: StoryPage) {
+    this.yaw = 0;
     this.save.current = i;
     this.custom = custom;
     const stored = this.save.slots[pages[i].id];
     if (stored && !this.preview) this.branch = { ...stored.choices };
-    this.round = this.fresh();
+    this.round = this.fresh(!restart && !this.preview ? stored?.stage : undefined);
     this.phase = 'ready';
     if (stored && !this.preview) {
       if (!restart) {
@@ -412,6 +452,11 @@ export class Journey {
     if (i < 0) throw Error('Unknown story page');
     if (override?.mode === 'street' && !pages[i].houses) throw Error('Street previews require houses');
     if (!validDecisions(pages[i], decisions)) throw Error('Preview needs an earlier choice');
+    const page = { ...resolvePage(pages[i], decisions), ...override };
+    if (override?.room) {
+      if (page.mode !== 'carry') throw Error('Room overrides require carry mode');
+      parseRoom(override.room);
+    }
     if (!this.preview) {
       this.persist();
       this.original = structuredClone(this.save);
@@ -428,7 +473,7 @@ export class Journey {
       const hub = pages[positions.get(address.street)!];
       this.save.slots[hub.id] = blank(hub, this.branch);
     }
-    this.load(i, true, { ...resolvePage(pages[i], decisions), ...override });
+    this.load(i, true, page);
   }
   endPreview() {
     if (!this.original) throw Error('No preview active');
@@ -452,7 +497,8 @@ export class Journey {
       return {
         id: base.id, title: page.title, chapter: chapters[base.chapter].id,
         chapterIndex: base.chapter, chapterTitle: chapters[base.chapter].title, age: chapters[base.chapter].age,
-        part: base.part, mode: page.mode, dimension: dimension(page.mode), challenge: page.challenge,
+        part: base.part, mode: page.mode, dimension: dimension(page.mode), storyDimension: storyDimension(page),
+        challenge: page.challenge,
         progression: progressionFor(page, i, sequence),
         unlocked: this.preview ? i <= this.save.unlocked : i <= this.unlocked && this.available(base.id),
         current: !this.preview && i === this.current,
@@ -487,6 +533,7 @@ export class Journey {
     this.transit(false);
   }
   private switchPage() {
+    this.yaw = 0;
     if (this.retry) {
       this.save.failures++;
       this.load(this.current, true, this.custom);
@@ -558,6 +605,7 @@ export class Journey {
       if (!input.action && !input.x && !input.y && !input.turn && input.tap === undefined) return;
       this.phase = 'play';
       this.onChange();
+      if (this.round.stage.mode === 'breath') input = neutral;
     }
     const complete = this.round.step(input);
     const stage = this.round.stage;
@@ -588,6 +636,11 @@ export class Journey {
   state() {
     const r = this.round;
     return { id: this.page.id, title: this.page.title, chapter: this.chapter.title, dimension: dimension(this.page.mode),
+      storyDimension: storyDimension(this.page),
+      camera: { yaw: this.yaw, orbit: this.canOrbit, flatRoom: this.flatRoom },
+      bridgeOpen: r.stage.mode === 'carry' && r.map.room!.bridges.length
+        ? bridgeOpen(r.map.room!, r.stage.boxes) : undefined,
+      dimensionShift: this.dimensionShift,
       phase: this.phase, paused: this.paused, preview: this.preview, transition: this.transition, tick: r.tick, elapsed: this.elapsed,
       activeMs: this.activeMs, bookmark: this.bookmark, quest: this.page.quest && { ...this.page.quest },
       address: this.page.address && { ...this.page.address },
@@ -653,13 +706,22 @@ export class Journey {
             chapters: chapters.length, pages: pages.length, levels: pages.length,
             choices: chapters.filter(chapter => chapter.choice).map(chapter => chapter.id),
             dimensions: [1, 2, 3, 4], progression: true,
+            roomTiles: Object.fromEntries([
+              ['~', floorNames.ice],
+              ...[...arrows].map(arrow => [arrow, floorNames.wind]),
+              ['O', floorNames.fold],
+              ['=', floorNames.bridge]
+            ]),
+            dimensionArc: chapters.map((chapter, index) => ({
+              chapter: chapter.id, dimension: storyDimension({ chapter: index })
+            })),
             modes: Array.from(new Set(pages.map(page => page.mode)))
           },
           features: {
             automaticSave: true, checkpoints: true, branching: true,
             levelPreview: true, levelSelection: true, levelProgression: true,
             skipCurrent: true, pacingTelemetry: true, pacingPlan: true,
-            touchAndKeyboard: true
+            touchAndKeyboard: true, cameraOrbit: true
           }
         } };
         case 'game.pacing': return { ok: true, data: this.pacing() };
@@ -684,6 +746,10 @@ export class Journey {
         case 'game.level.select': this.selectLevel(cmd.id, cmd.decisions); break;
         case 'game.level.exit': this.endPreview(); break;
         case 'game.settings': this.configure(cmd.patch); break;
+        case 'game.camera':
+          if (!this.canOrbit) throw Error('No orbiting camera in this view');
+          this.yaw = cmd.yaw;
+          break;
         case 'save.export': return { ok: true, data: this.export() };
         case 'save.list': return { ok: true, data: Object.values(this.save.slots).filter(s => !s.unvisited).map(({ id, tick, phase }) => ({ id, tick, phase })) };
         case 'save.load': this.restore(cmd.id, cmd.restart); break;

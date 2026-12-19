@@ -37,8 +37,17 @@ export class Sound {
     osc.onended = () => { osc.disconnect(); gain.disconnect(); this.voices--; };
   }
   cue = (event: Cue) => {
-    const notes = { miss: [-10, -13], step: [7], pulse: [0, 7, 12], clear: [7, 12, 14, 19, 21],
-      retry: [7, 5, 0], take: [14, 21], choice: [0, 14, 16, 23] }[event];
+    let notes: number[];
+    if (event.startsWith('chime:')) {
+      const pitch = Number(event.slice(6));
+      notes = [pitch, pitch + 7];
+    } else {
+      const cues: Record<Exclude<Cue, `chime:${number}`>, number[]> = {
+        miss: [-10, -13], step: [7], pulse: [0, 7, 12], clear: [7, 12, 14, 19, 21],
+        retry: [7, 5, 0], take: [14, 21], choice: [0, 14, 16, 23]
+      };
+      notes = cues[event as keyof typeof cues];
+    }
     notes.forEach((v, i) => this.note(v, i * 0.109, event === 'step' ? 0.22 : 1.74, event === 'step' ? 0.27 : 0.62));
   };
   music(chapter: number) {

@@ -7,6 +7,7 @@ const { Journey, transitionTicks } = require('../src/life/journey');
 const { pages, chapters, resolvePage } = require('../src/life/story');
 const { expectedPacing, targetMs: designTargetMs } = require('../src/life/pacing');
 const { agent, walk } = require('../tools/life-agent.cjs');
+const roomRoute = require('../tools/room-agent.cjs');
 const { auditPacing, targetMs } = require('../tools/pacing-audit.cjs');
 
 test('AI browser CLI publishes an input schema with optional route defaults', () => {
@@ -24,21 +25,86 @@ test('life capabilities describe the playable dimensions and AI-safe features', 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.story.dimensions, [1, 2, 3, 4]);
   assert.equal(result.data.story.pages, pages.length);
-  assert.equal(result.data.story.modes.length, 18);
+  assert.equal(result.data.story.modes.length, 19);
+  assert.deepEqual([...new Set(result.data.story.dimensionArc.map(entry => entry.dimension))], [1, 2, 3, 4]);
+  assert.ok(result.data.story.dimensionArc.every((entry, i, arc) => !i || entry.dimension >= arc[i - 1].dimension));
   assert.equal(result.data.features.automaticSave, true);
   assert.equal(result.data.features.skipCurrent, true);
   assert.equal(result.data.features.pacingPlan, true);
+  assert.equal(result.data.features.cameraOrbit, true);
 });
 
-test('the opening identifies the one-dimensional avatar and the egg beyond the first passage', () => {
+test('the opening identifies the one-dimensional avatar and the distant moon beyond the first passage', () => {
   const game = new Journey(true);
   const opening = game.execute({ op: 'game.observe' }).data;
   assert.equal(opening.id, 'tide-1');
   assert.equal(opening.dimension, 1);
   assert.equal(chapters[0].title, '一粒向光');
-  assert.equal(chapters[0].age, '精子 · 一维点');
-  assert.match(opening.text, /精子/);
-  assert.match(chapters[0].pages[3].line, /卵子/);
+  assert.equal(chapters[0].age, '微光 · 一维点');
+  assert.deepEqual(chapters[0].pages.map(page => page.mode), ['current', 'undertow', 'current', 'undertow']);
+  assert.ok(chapters[0].pages.every(page => require('../src/life/story').dimension(page.mode) === 1));
+  assert.match(opening.text, /一维的潮道/);
+  assert.match(chapters[0].pages[3].line, /未开口的月/);
+  const forbidden = /精子|阴道|子宫|卵子|胚胎|胎动|绕颈|羊水|脐带|宫缩|分娩|受精|受孕|怀孕|怀胎|胎儿|产房|出生|奶瓶|冲奶|尿布|摇篮|呼吸|心跳/;
+  assert.doesNotMatch(JSON.stringify(chapters), forbidden);
+  for (const chapter of chapters) {
+    assert.doesNotMatch(chapter.title, forbidden, chapter.id);
+    assert.doesNotMatch(chapter.age, forbidden, chapter.id);
+    chapter.choice?.forEach(text => assert.doesNotMatch(text, forbidden, chapter.id));
+    for (const page of chapter.pages) {
+      assert.doesNotMatch(page.title, forbidden, page.id);
+      assert.doesNotMatch(page.line, forbidden, page.id);
+      if (page.alternate) {
+        assert.doesNotMatch(page.alternate.title, forbidden, page.id);
+        assert.doesNotMatch(page.alternate.line, forbidden, page.id);
+      }
+    }
+  }
+});
+
+test('phase gates punish the wrong phase and the observation-driven player clears the opening', () => {
+  const { Round, level } = require('../src/life/levels');
+  const page = pages.find(entry => entry.id === 'tide-2');
+  const wrong = new Round(level(page, 31));
+  assert.equal(wrong.stage.phase, 0);
+  assert.equal(wrong.map.course.rows[0].phase, 1);
+  for (let i = 0; i < 215; i++) wrong.step({ x: 0, y: 0, action: false });
+  assert.equal(wrong.stage.row, 1);
+  assert.equal(wrong.health, 2);
+
+  const game = new Journey(true);
+  const rows = walk(game, 0, 'tide');
+  assert.deepEqual(rows.map(row => row.mode), ['current', 'undertow', 'current', 'undertow']);
+  assert.ok(rows.every(row => row.id.startsWith('tide-')));
+});
+
+test('every rain chime gets its own chart and the first screen touch only starts the music', () => {
+  const { level, rhythmBeat } = require('../src/life/levels');
+  const rainPages = pages.filter(page => page.mode === 'breath');
+  const charts = rainPages.map(page => {
+    let seed = 5381;
+    for (const char of page.id) seed = Math.imul(seed, 33) ^ char.charCodeAt(0);
+    return JSON.stringify(level(page, seed >>> 0).rhythm.beats);
+  });
+  assert.equal(new Set(charts).size, charts.length);
+
+  const game = new Journey(true);
+  assert.equal(game.execute({ op: 'test.start', id: 'birth-1' }).ok, true);
+  const opening = game.execute({ op: 'game.observe' }).data;
+  assert.equal(opening.map.rhythm.beats.length, 4 + opening.map.rank * 2);
+  assert.equal(game.execute({ op: 'game.step', frames: 1, input: { action: true } }).ok, true);
+  let state = game.execute({ op: 'game.observe' }).data;
+  assert.equal(state.phase, 'play');
+  assert.equal(state.stage.beats, 0);
+  assert.equal(state.health, 3);
+
+  const target = Math.round(opening.map.rhythm.beats[0].period * opening.map.rhythm.beats[0].phase);
+  assert.ok(rhythmBeat(opening.map, target).phase > 0);
+  assert.equal(game.execute({ op: 'game.step', frames: target - state.tick - 1, input: {} }).ok, true);
+  assert.equal(game.execute({ op: 'game.step', frames: 1, input: { action: true } }).ok, true);
+  state = game.execute({ op: 'game.observe' }).data;
+  assert.equal(state.stage.beats, 1);
+  assert.equal(state.stage.last, 0);
 });
 
 test('design pacing keeps the planned campaign near the 22 hour target without claiming player time', () => {
@@ -58,6 +124,10 @@ test('every story node exposes progressive content and can be selected without t
   assert.equal(catalog.data.length, pages.length);
   assert.ok(catalog.data.every(row => row.progression.additions.length > 0));
   assert.equal(catalog.data.at(-1).dimension, 4);
+  assert.equal(catalog.data[0].storyDimension, 1);
+  assert.equal(catalog.data.find(row => row.chapter === 'sea').storyDimension, 2);
+  assert.equal(catalog.data.find(row => row.chapter === 'birth').storyDimension, 3);
+  assert.equal(catalog.data.at(-1).storyDimension, 4);
   const story = game.execute({ op: 'game.story' }).data;
   assert.equal(story.flatMap(chapter => chapter.pages).length, pages.length);
   assert.ok(story.every(chapter => chapter.pages.every(page => page.progression?.label)));
@@ -153,6 +223,122 @@ test('every adjacent level changes gameplay on all choice routes', () => {
     for (let i = 1; i < rows.length; i++)
       assert.notEqual(rows[i].mode, rows[i - 1].mode, `${rows[i - 1].id} -> ${rows[i].id}, route ${route}`);
   }
+  for (const page of pages.filter(entry => entry.alternate))
+    assert.notEqual(page.mode, page.alternate.mode, `${page.id} keeps the same mode in its alternate route`);
+});
+
+test('every 4D route has a distinct target sequence, even at the same challenge rank', () => {
+  const { level } = require('../src/life/levels');
+  const prismPages = pages.filter(page => page.mode === 'prism');
+  const signatures = prismPages.map(page => {
+    let seed = 5381;
+    for (const char of page.id) seed = Math.imul(seed, 33) ^ char.charCodeAt(0);
+    return JSON.stringify(level(page, seed >>> 0).targets);
+  });
+  assert.equal(new Set(signatures).size, prismPages.length);
+});
+
+test('all sixteen carry maps are unique, solvable, and use their advertised floor mechanics', () => {
+  const { level, Round } = require('../src/life/levels');
+  const { activeBoard, bridgeOpen, landing } = require('../src/life/rooms');
+  const sokoban = require('miaoda-game-sokoban-core');
+  const carryPages = [
+    ...pages.filter(page => page.mode === 'carry'),
+    ...pages.filter(page => page.alternate?.mode === 'carry')
+      .map(page => resolvePage(page, { [page.alternate.chapter]: 1 }))
+  ];
+  const layouts = carryPages.map(page => page.room.join('/'));
+  assert.equal(carryPages.length, 16);
+  assert.equal(new Set(layouts).size, carryPages.length);
+
+  for (const page of carryPages) {
+    let seed = 5381;
+    for (const char of page.id) seed = Math.imul(seed, 33) ^ char.charCodeAt(0);
+    const map = level(page, seed >>> 0), { room } = map, round = new Round(map);
+    const route = roomRoute(room, round.stage, sokoban);
+    assert.ok(route?.length, `${page.id} has a route`);
+    const used = new Set();
+    let bridgeOpened = bridgeOpen(room, round.stage.boxes);
+    let bridgeCrossed = false;
+
+    for (const tap of route) {
+      const beforeAt = round.stage.at;
+      const beforeBoxes = [...round.stage.boxes];
+      const wasOpen = bridgeOpen(room, beforeBoxes);
+      if (wasOpen && room.tiles[tap] === '=') bridgeCrossed = true;
+      round.step({ x: 0, y: 0, action: false, tap });
+      const afterBoxes = round.stage.boxes;
+      const from = beforeBoxes.find(cell => !afterBoxes.includes(cell));
+      const to = afterBoxes.find(cell => !beforeBoxes.includes(cell));
+      if (from === undefined || to === undefined) continue;
+      const movement = landing(room, beforeBoxes, from, tap + tap - beforeAt);
+      if (!movement) continue;
+      if (movement.path.some(cell => room.tiles[cell] === '~') && movement.path.length > 1) used.add('ice');
+      if (movement.path.some(cell => '><^v'.includes(room.tiles[cell])) && movement.path.length > 1) used.add('wind');
+      if (room.folds.length === 2 && room.folds.every(cell => movement.path.includes(cell))) used.add('fold');
+      const isOpen = bridgeOpen(room, afterBoxes);
+      bridgeOpened ||= isOpen;
+      if (wasOpen && movement.path.some(cell => room.tiles[cell] === '=')) bridgeCrossed = true;
+    }
+
+    assert.ok(round.stage.boxes.every(cell => room.board.goals.includes(cell)), `${page.id} solves`);
+    if (room.mechanics.includes('bridge')) assert.ok(bridgeOpened, `${page.id} activates its bridge`);
+    for (const mechanic of room.mechanics) {
+      if (mechanic === 'bridge') continue;
+      assert.ok(used.has(mechanic), `${page.id} route uses ${mechanic}`);
+    }
+    if (room.mechanics.includes('bridge')) assert.ok(bridgeCrossed, `${page.id} crosses its raised bridge`);
+    const walls = activeBoard(room, round.stage.boxes).walls;
+    assert.ok(round.stage.boxes.every(cell => !walls.includes(cell)), `${page.id} keeps boxes on open cells`);
+  }
+});
+
+test('legacy carry checkpoints without a layout migrate on their original floor', () => {
+  const { level, Round } = require('../src/life/levels');
+  const { roomAt } = require('../src/life/household');
+  const game = new Journey(true);
+  walk(game, 0);
+  assert.equal(game.phase, 'ending');
+  game.restore('voice-4');
+
+  const save = game.export();
+  const slot = save.slots['voice-4'];
+  let seed = 5381;
+  for (const char of slot.id) seed = Math.imul(seed, 33) ^ char.charCodeAt(0);
+  const page = resolvePage(pages.find(entry => entry.id === slot.id), slot.choices);
+  const oldMap = level({ ...page, room: undefined }, seed >>> 0);
+  slot.stage = new Round(oldMap).stage;
+  delete slot.stage.layout;
+  slot.tick = 1;
+  slot.phase = 'play';
+
+  const restored = new Journey(true);
+  restored.import(save);
+  assert.equal(restored.page.id, 'voice-4');
+  assert.equal(restored.round.map.room.layout, roomAt(page.challenge).layout);
+  assert.equal(restored.round.stage.layout, roomAt(page.challenge).layout);
+});
+
+test('camera orbit is controllable while 3D and disabled by the room overhead setting', () => {
+  const game = new Journey(true);
+  assert.ok(game.execute({ op: 'test.start', id: 'birth-2' }).ok);
+  assert.ok(game.execute({ op: 'game.camera', yaw: 1.2 }).ok);
+  assert.equal(game.execute({ op: 'game.observe' }).data.camera.yaw, 1.2);
+  assert.ok(game.execute({ op: 'game.level.exit' }).ok);
+
+  assert.ok(game.execute({ op: 'test.start', id: 'vows-2' }).ok);
+  assert.ok(game.execute({ op: 'game.settings', patch: { flatRooms: true } }).ok);
+  let state = game.execute({ op: 'game.observe' }).data;
+  assert.equal(state.camera.flatRoom, true);
+  assert.equal(state.camera.orbit, false);
+  assert.equal(game.execute({ op: 'game.camera', yaw: 0.7 }).ok, false);
+  assert.ok(game.execute({ op: 'game.settings', patch: { flatRooms: false } }).ok);
+  state = game.execute({ op: 'game.observe' }).data;
+  assert.equal(state.camera.flatRoom, false);
+  assert.equal(state.camera.orbit, true);
+  assert.ok(game.execute({ op: 'game.camera', yaw: -1.1 }).ok);
+  assert.equal(game.execute({ op: 'game.observe' }).data.camera.yaw, -1.1);
+  assert.ok(game.execute({ op: 'game.level.exit' }).ok);
 });
 
 test('quest IDs survive editing and the chapter player restores the exact checkpoint', () => {
@@ -411,6 +597,31 @@ test('skip advances through the standard transition, resumes a paused menu and r
   const rejected = campaign.execute({ op: 'game.skip' });
   assert.equal(rejected.ok, false);
   assert.match(rejected.error.message, /No next story page/);
+});
+
+test('story dimensional passages expose eased transitions from a point to a tesseract', () => {
+  const game = new Journey(true);
+  const arrive = id => {
+    for (let i = 0; game.page.id !== id && i < pages.length; i++) {
+      assert.ok(game.execute({ op: 'game.skip' }).ok);
+      assert.ok(game.execute({ op: 'game.step', frames: transitionTicks }).ok);
+    }
+    assert.equal(game.page.id, id);
+  };
+  for (const [id, from, to, next] of [
+    ['tide-4', 1, 2, 'sea-1'],
+    ['thread-4', 2, 3, 'birth-1'],
+    ['stone-4', 3, 4, 'fold-inside']
+  ]) {
+    arrive(id);
+    assert.ok(game.execute({ op: 'game.skip' }).ok);
+    assert.deepEqual(game.state().dimensionShift, { from, to, progress: 0 });
+    game.execute({ op: 'game.step', frames: transitionTicks / 2 });
+    assert.equal(game.page.id, next);
+    assert.deepEqual(game.state().dimensionShift, { from, to, progress: 0.5 });
+    game.execute({ op: 'game.step', frames: transitionTicks / 2 });
+    assert.equal(game.state().dimensionShift, undefined);
+  }
 });
 
 test('room and ledger undo, circular input and campaign editing work through the player protocol', () => {

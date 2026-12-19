@@ -1,17 +1,15 @@
 import { boardBox } from './ocean';
 import { Journey } from './journey';
-import { angle, clamp, neutral } from './levels';
+import { angle, clamp, neutral, TAU } from './levels';
 import { albumHit } from './album';
 import { addresses } from './town-art';
 import { calendarCell } from './calendar';
-import { dimension } from './story';
 
 type Pointer = {
   id: number; x: number; y: number; lastX: number;
   start: number; moved: boolean; stick: boolean; orbit: boolean; bearing?: number
 };
-export function controls(game: Journey, hit: (x: number, y: number) => number | undefined,
-  wake: () => void, rotateView: (deltaX: number) => void = () => {}) {
+export function controls(game: Journey, hit: (x: number, y: number) => number | undefined, wake: () => void) {
   const app = document.getElementById('app')!;
   const joystick = document.getElementById('joystick')!;
   const thumb = document.getElementById('thumb')!;
@@ -21,10 +19,14 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
   let pointer: Pointer | undefined;
   const blocked = () => game.paused || game.travelling || game.phase === 'choice' || game.phase === 'ending';
   const held = (a: string, b: string) => +(pressed.has(a) || pressed.has(b));
-  const current = () => ({
-    x: clamp(vector.x + held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')),
-    y: clamp(vector.y + held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'))
-  });
+  const current = () => {
+    const x = clamp(vector.x + held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'));
+    const y = clamp(vector.y + held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'));
+    if (game.flatRoom || !['carry', 'crossing', 'island'].includes(game.page.mode)) return { x, y };
+    // UI movement is screen-relative. Protocol input stays in stable board coordinates.
+    const yaw = game.cameraYaw - Math.atan2(0.09, 0.88);
+    return { x: clamp(x * Math.cos(yaw) + y * Math.sin(yaw)), y: clamp(y * Math.cos(yaw) - x * Math.sin(yaw)) };
+  };
   function push(use = false, tap?: number) {
     if (blocked()) return;
     game.gesture({ ...current(), action: use, tap });
@@ -65,7 +67,7 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     if (pointer.orbit) {
       if (length < 4 && !pointer.moved) return;
       pointer.moved ||= length >= 4;
-      if (pointer.moved) rotateView(e.clientX - pointer.lastX);
+      if (pointer.moved) game.rotateCamera((pointer.lastX - e.clientX) / app.clientWidth * TAU * 0.72);
       pointer.lastX = e.clientX;
       wake();
       return;
@@ -91,9 +93,12 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     const rect = joystick.getBoundingClientRect();
     const x = stick ? rect.x + rect.width / 2 : e.clientX;
     const y = stick ? rect.y + rect.height / 2 : e.clientY;
+    const { left, top, size } = boardBox(app.clientWidth, app.clientHeight);
+    const onBoard = e.clientX >= left && e.clientX <= left + size &&
+      e.clientY >= top && e.clientY <= top + size;
     pointer = { id: e.pointerId, stick, x, y, lastX: x, start: game.round.tick,
-      moved: false, orbit: !stick && dimension(game.page.mode) >= 3 };
-    if (!stick && game.page.mode === 'knot') pointer.bearing = bearing(e);
+      moved: false, orbit: !stick && !onBoard && game.canOrbit };
+    if (!stick && onBoard && game.page.mode === 'knot') pointer.bearing = bearing(e);
     app.setPointerCapture(e.pointerId);
     if (stick) direct(e);
   });
@@ -109,8 +114,11 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
     if (turn !== undefined && moved) return;
     if (orbit && moved) return;
     if (moved && !stick && game.round.tick - start < 11) {
-      game.swipe(swipe.x, swipe.y);
-      push();
+      if (game.page.mode === 'undertow') push(true);
+      else {
+        game.swipe(swipe.x, swipe.y);
+        push();
+      }
       return;
     }
     if (moved || stick) { push(); return; }
@@ -155,6 +163,11 @@ export function controls(game: Journey, hit: (x: number, y: number) => number | 
       const { left, top, size } = boardBox(app.clientWidth, app.clientHeight);
       const col = Math.floor((x - left) * width / size), row = Math.floor((y - top) * width / size);
       if (col >= 0 && col < width && row >= 0 && row < width) push(false, col + width * row);
+    } else if (game.flatRoom) {
+      const { left, y: cy, size } = boardBox(app.clientWidth, app.clientHeight);
+      const rows = game.round.map.room!.board.height;
+      const col = Math.floor((x - left) * width / size), row = Math.floor((y - cy) * width / size + rows / 2);
+      if (col >= 0 && col < width && row >= 0 && row < rows) push(false, col + width * row);
     } else if (mode === 'island' || mode === 'prism' || mode === 'carry' || mode === 'crossing') {
       const cell = hit(x, y);
       if (cell !== undefined && cell >= 0) push(false, cell);

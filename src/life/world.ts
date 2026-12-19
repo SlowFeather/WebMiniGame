@@ -3,8 +3,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createGame3D, createSurface, type Backend, type RenderSystem3D } from '../engine/3d';
 import { type Journey } from './journey';
-import { random, TAU } from './levels';
+import { random, rhythmBeat, TAU } from './levels';
 import { dot, fill, linear, ring, spark } from './art';
+import { arrows, bridgeOpen } from './rooms';
+import { paintFloor } from './room-art';
 import clocktowerUrl from './assets/oldstreet-clocktower.glb';
 import travelerUrl from './assets/aftertide-traveler.glb';
 import memoryTreeUrl from './assets/memory-umbrella-tree.glb';
@@ -80,6 +82,22 @@ class Pieces {
     }
     return m;
   }
+  tile(symbol: string, open = false) {
+    const key = `tile:${symbol}:${open}`;
+    let m = this.materials.get(key);
+    if (!m) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 128;
+      const c = tile.getContext('2d')!;
+      c.setTransform(128, 0, 0, 128, 64, 64);
+      paintFloor(c, symbol, open);
+      const map = this.view.own(new T.CanvasTexture(tile));
+      map.colorSpace = T.SRGBColorSpace;
+      m = createSurface(this.view, 'npr', { map });
+      this.materials.set(key, m);
+    }
+    return m;
+  }
   put(parent: T.Group, shape: keyof Pieces['shapes'], color: string, p: Point, s: Point, light = false) {
     const mesh = new T.Mesh(this.shapes[shape], this.surface(color, light));
     mesh.position.set(...p); mesh.scale.set(...s);
@@ -112,14 +130,9 @@ class Pieces {
   }
 }
 
-export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fail: (e: Error) => void) {
+export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fail: (e: Error) => void, wake: () => void) {
   const { view } = await createGame3D({ canvas, backend, quality: 'auto', onError: fail });
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const towerAsset = await loader.loadAsync(clocktowerUrl);
-  const tower = towerAsset.scene;
-  let traveler: T.Group | undefined;
-  try { traveler = (await loader.loadAsync(travelerUrl)).scene; }
-  catch { traveler = undefined; }
   function ownModel(model: T.Group) {
     const modelResources = new Set<{ dispose(): void }>();
     model.traverse(object => {
@@ -135,7 +148,6 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     });
     for (const resource of modelResources) view.own(resource);
   }
-  for (const model of [tower, traveler].filter((entry): entry is T.Group => !!entry)) ownModel(model);
   const { scene, camera } = view;
   const pieces = new Pieces(view);
   const sun = view.own(new T.DirectionalLight('#fff1dc', 2.05));
@@ -153,21 +165,11 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   scene.add(sun, view.own(new T.HemisphereLight('#fff8f1', '#b1a6bd', 1.72)));
   scene.fog = new T.Fog('#415276', 19, 48);
   const root = new T.Group(), actor = new T.Group(), travelerRoot = new T.Group();
-  if (traveler) {
-    travelerRoot.add(traveler);
-    const bounds = new T.Box3().setFromObject(traveler);
-    const size = bounds.getSize(new T.Vector3());
-    const center = bounds.getCenter(new T.Vector3());
-    traveler.position.set(-center.x, -bounds.min.y, -center.z);
-    travelerRoot.scale.setScalar(1.45 / Math.max(0.1, size.y));
-    traveler.traverse(object => {
-      if ((object as T.Mesh).isMesh) object.castShadow = object.receiveShadow = true;
-    });
-  }
   scene.add(root);
   const cells = new Map<number, T.Mesh>();
   const luggage: T.Group[] = [];
   const beacons: T.Group[] = [];
+  const rainBells: T.Group[] = [];
   let lastWeather = -1;
   const links: { a: number; b: number; mesh: T.Mesh }[] = [];
   const points = new Map<number, T.Vector3>();
@@ -176,15 +178,57 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   const cameraOffset = new T.Vector3();
   const keyLight = view.own(new T.PointLight(0xffc986, 1.35, 3));
   scene.add(keyLight);
-  let prev = '', size = 0, lastAt = -1;
+  let prev = '', size = 0, lastAt = -1, lastVisual = '';
+  let travelerLoaded = false, travelerLoading = false, travelerFailed = false;
+  let landmarkModel: T.Group | undefined, landmarkLoading = false, landmarkFailed = false;
   let memoryTreeLoading = false, memoryTreeFailed = false;
   const memoryTreeRoot = new T.Group();
   let texture: T.CanvasTexture | undefined;
-  let moved = 0, viewYaw = 0;
+  let moved = 0;
   const start = new T.Vector3();
   const local = new T.Vector3();
   const prop = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point, light = false) =>
     pieces.put(root, shape, color, p, s, light);
+  function loadTraveler() {
+    if (travelerLoaded || travelerLoading || travelerFailed) return;
+    travelerLoading = true;
+    void loader.loadAsync(travelerUrl).then(({ scene: model }) => {
+      ownModel(model);
+      const bounds = new T.Box3().setFromObject(model);
+      const modelSize = bounds.getSize(new T.Vector3());
+      const center = bounds.getCenter(new T.Vector3());
+      model.position.set(-center.x, -bounds.min.y, -center.z);
+      model.traverse(object => {
+        const mesh = object as T.Mesh;
+        if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = true;
+      });
+      travelerRoot.add(model);
+      travelerRoot.scale.setScalar(1.45 / Math.max(0.1, modelSize.y));
+      travelerLoaded = true;
+      travelerLoading = false;
+      prev = '';
+      wake();
+      view.invalidate();
+    }).catch(() => {
+      travelerLoading = false;
+      travelerFailed = true;
+    });
+  }
+  function loadLandmark() {
+    if (landmarkModel || landmarkLoading || landmarkFailed) return;
+    landmarkLoading = true;
+    void loader.loadAsync(clocktowerUrl).then(({ scene: model }) => {
+      ownModel(model);
+      landmarkModel = model;
+      landmarkLoading = false;
+      prev = '';
+      wake();
+      view.invalidate();
+    }).catch(() => {
+      landmarkLoading = false;
+      landmarkFailed = true;
+    });
+  }
   function loadMemoryTree() {
     if (memoryTreeLoading || memoryTreeFailed || memoryTreeRoot.children.length) return;
     memoryTreeLoading = true;
@@ -205,6 +249,7 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
       memoryTreeRoot.scale.setScalar(1.64 / Math.max(0.1, modelSize.y));
       memoryTreeLoading = false;
       prev = '';
+      wake();
       view.invalidate();
     }).catch(() => {
       memoryTreeLoading = false;
@@ -263,10 +308,80 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     root.add(group);
     luggage.push(group);
   }
+  function rainBell() {
+    prop('post', '#714a58', [0, 1.14, 1.03], [0.09, 2.24, 0.09]);
+    prop('post', '#714a58', [2, 1.14, 1.03], [0.09, 2.24, 0.09]);
+    prop('box', '#714a58', [1, 2.24, 1.03], [2.16, 0.14, 0.14]);
+    for (let i = 0; i < 5; i++) {
+      const bell = new T.Group();
+      bell.position.set(0.2 + i * 0.4, 2.17, 1.03);
+      pieces.put(bell, 'post', '#714a58', [0, -0.25 - (i % 2) * 0.1, 0],
+        [0.025, 0.54 + (i % 2) * 0.2, 0.025]);
+      const cup = pieces.put(bell, 'cone', i % 2 ? '#f9c998' : '#f4897b',
+        [0, -0.64 - (i % 2) * 0.1, 0], [0.39, 0.4, 0.39], true);
+      cup.rotation.z = Math.PI;
+      pieces.put(bell, 'circle', '#fff0c9', [0, -0.84 - (i % 2) * 0.1, 0], [0.46, 0.46, 1], true);
+      pieces.put(bell, 'sphere', '#fff0c9', [0, -0.78 - (i % 2) * 0.1, 0], [0.1, 0.1, 0.1], true);
+      bell.position.y += (i % 2) * 0.1;
+      root.add(bell);
+      rainBells.push(bell);
+    }
+  }
+  function traveler(game: Journey) {
+    const year = game.page.chapter;
+    if (travelerLoaded) actor.add(travelerRoot);
+    else {
+      const child = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point) =>
+        pieces.put(actor, shape, color, p, s);
+      const coat = year < 9 ? '#e68c4c' : year < 13 ? '#3c7490' : year < 20 ? coral : '#727484';
+      child('canopy', coat, [0, 0.35, 0], [0.39, 0.43, 0.39]);
+      child('sphere', '#ffd1a2', [0, 0.63, 0], [0.39, 0.41, 0.4]);
+      child('sphere', year >= 19 ? '#efe3cb' : '#332536', [0, 0.71, -0.04], [0.435, 0.39, 0.41]);
+      for (const side of [-1, 1]) {
+        child('post', blue, [side * 0.089, 0.102, 0], [0.085, 0.22, 0.085]);
+        child('sphere', inkColor, [side * 0.075, 0.62, 0.181], [0.035, 0.048, 0.025]);
+      }
+      child('post', year >= 19 ? '#907b70' : '#483948', [0.16, 0.77, -0.065], [0.023, year >= 19 ? 0.67 : 0.91, 0.023]);
+      child('cone', year >= 19 ? '#c5aa84' : coral, [0.14, 1.07, -0.08], [0.97, 0.32, 0.97]).rotation.z = 0.21;
+      child('sphere', gold, [0.105, 1.232, -0.08], [0.082, 0.09, 0.082]);
+    }
+    actor.scale.setScalar(year <= 7 ? 0.52 + (year - 6) * 0.1 : year <= 10 ? 0.7 + (year - 8) * 0.08 :
+      year <= 17 ? 0.92 : year <= 19 ? 0.86 : 0.77);
+  }
+  function scenery(game: Journey, rng: () => number) {
+    size = 5;
+    const tiles = ['#f4cc9a', '#f6d9a8', '#f1bc91', '#e5bd9e'];
+    const avatarCell = 2;
+    for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) {
+      const at = (z + 2) * size + x + 2;
+      const height = 0.12 * Math.round(Math.sin(x * 0.8 + z * 0.57 + game.page.chapter));
+      const edge = Math.max(Math.abs(x), Math.abs(z)) === 2;
+      prop('box', '#344b69', [x, height - 0.43, z], [0.96, 0.78, 0.96]);
+      prop('box', tiles[Math.floor(rng() * tiles.length)], [x, height + 0.015, z], [0.98, 0.16, 0.98]);
+      points.set(at, new T.Vector3(x, height + 0.1, z));
+      if (edge && at !== avatarCell && rng() > 0.32) tree([x, height + 0.09, z], 0.75 + rng() * 0.38, rng);
+      else if (!edge && rng() > 0.76) {
+        prop('post', '#4a7777', [x, height + 0.3, z], [0.045, 0.36, 0.045]);
+        prop('sphere', rng() > 0.5 ? coral : gold, [x, height + 0.51, z], [0.13, 0.15, 0.13], true);
+      }
+    }
+    prop('stone', '#343d5b', [0, -1.15, 0], [3.8, 0.85, 3.8]);
+    landmark([-2.85, 0.03, -1.6], game.chapter.id);
+    tree([2.8, 0.02, -1.4], 1.38, rng);
+    const home = points.get(avatarCell)!;
+    prop('circle', gold, [home.x, home.y - 0.04, home.z], [0.72, 0.72, 1], true).rotation.x = TAU / 4;
+    traveler(game);
+    if (game.round.stage.mode === 'breath') rainBell();
+    actor.position.copy(home);
+    pieces.batch(root, new Set(cells.values()));
+    root.add(actor);
+  }
   function build(game: Journey) {
     for (const child of root.children) if (child instanceof T.InstancedMesh) view.release(child);
     root.clear(); actor.clear(); cells.clear(); links.length = 0; points.clear();
-    lastAt = lastWeather = -1; luggage.length = beacons.length = 0;
+    lastAt = lastWeather = -1; luggage.length = beacons.length = rainBells.length = 0; lastVisual = '';
+    loadTraveler();
+    if (['work', 'home', 'autumn', 'stone'].includes(game.chapter.id)) loadLandmark();
     if (game.page.id === 'stone-3') loadMemoryTree();
     const { map } = game.round;
     const rng = random(map.seed);
@@ -283,6 +398,10 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
         for (const axis of [1, 2, 4, 8]) if (!(i & axis))
           links.push({ a: i, b: i | axis, mesh: prop('post', teal, [0, 0, 0], [0.025, 1, 0.025], true) });
       }
+      return;
+    }
+    if (!['island', 'carry', 'crossing'].includes(map.mode)) {
+      scenery(game, rng);
       return;
     }
     const { walls, root: origin, target } = map.board!;
@@ -322,10 +441,17 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
               pieces.put(marker, 'circle', milk, [0, 0.65, 0], [0.9, 1.25, 1], true);
             } else if (index === 0 && ['work', 'home', 'autumn', 'stone'].includes(game.chapter.id)) {
               pieces.put(marker, 'circle', gold, [0, 0.18, 0], [1.3, 1.3, 1], true).rotation.x = Math.PI / 2;
-              tower.position.set(0, 0.13, 0);
-              tower.scale.setScalar(0.61);
-              tower.rotation.y = -0.14;
-              marker.add(tower);
+              if (landmarkModel) {
+                landmarkModel.position.set(0, 0.13, 0);
+                landmarkModel.scale.setScalar(0.61);
+                landmarkModel.rotation.y = -0.14;
+                marker.add(landmarkModel);
+              } else {
+                pieces.put(marker, 'box', blue, [0, 0.56, 0], [0.88, 1.05, 0.72]);
+                for (let floor = 0; floor < 3; floor++) for (const side of [-1, 1])
+                  pieces.put(marker, 'box', '#ffe6a4', [side * 0.22, 0.28 + floor * 0.29, 0.37],
+                    [0.14, 0.12, 0.025], true);
+              }
             } else {
               pieces.put(marker, 'stone', '#ff5041', [0, 0.67, 0], [0.57, 0.87, 0.57], true);
               pieces.put(marker, 'box', milk, [0, 0.68, 0], [0.61, 0.1, 0.61], true);
@@ -354,13 +480,29 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
         continue;
       }
       points.set(i, new T.Vector3(x, height + 0.1, z));
-      cells.set(i, prop('box', '#ad9186', [x, height, z], [0.977, 0.2, 0.977]));
       if (room) {
+        const tile = map.room!.tiles[i];
+        const floor = prop('box', (i % n + Math.floor(i / n)) % 2 ? '#eeb684' : '#ffdcab',
+          [x, height, z], [0.977, 0.2, 0.977]);
+        if ('~O='.includes(tile) || arrows.includes(tile)) {
+          floor.material = pieces.tile(tile);
+          cells.set(i, floor);
+          if (tile === 'O') for (const dx of [-0.43, 0.43]) {
+            prop('post', '#845c92', [x + dx, 0.24, z], [0.057, 0.34, 0.057]);
+            prop('stone', '#ffa8bf', [x + dx, 0.44, z], [0.13, 0.19, 0.13], true);
+          }
+          if (tile === '=') for (const dz of [-0.45, 0.45])
+            prop('box', '#8f5449', [x, 0.15, z + dz], [0.98, 0.11, 0.055]);
+        }
         if (room.goals.includes(i)) {
+          cells.set(i, floor);
           prop('circle', gold, [x, 0.13, z], [0.86, 0.86, 1], true).rotation.x = TAU / 4;
           prop('box', milk, [x, 0.11, z], [0.27, 0.02, 0.27], true).rotation.y = TAU / 8;
         }
-      } else if (target === i) {
+        continue;
+      }
+      cells.set(i, prop('box', '#ad9186', [x, height, z], [0.977, 0.2, 0.977]));
+      if (target === i) {
         prop('circle', gold, [x, height + 0.64, z], [0.88, 1.17, 0.87], true);
         prop('sphere', milk, [x, height + 0.64, z], [0.18, 0.18, 0.18], true);
       } else if (i === origin) prop('circle', gold, [x, height + 0.12, z], [0.76, 0.76, 0.76], true).rotation.x = TAU / 4;
@@ -384,32 +526,15 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
         prop('sphere', i % 2 ? gold : coral, [x, 0.18, z], [0.096, 0.12, 0.096]);
       }
     }
-    const year = game.page.chapter;
-    if (traveler) actor.add(travelerRoot);
-    else {
-      const child = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point) =>
-        pieces.put(actor, shape, color, p, s);
-      const coat = year < 9 ? '#e68c4c' : year < 13 ? '#3c7490' : year < 20 ? coral : '#727484';
-      child('canopy', coat, [0, 0.35, 0], [0.39, 0.43, 0.39]);
-      child('sphere', '#ffd1a2', [0, 0.63, 0], [0.39, 0.41, 0.4]);
-      child('sphere', year >= 19 ? '#efe3cb' : '#332536', [0, 0.71, -0.04], [0.435, 0.39, 0.41]);
-      for (const side of [-1, 1]) {
-        child('post', blue, [side * 0.089, 0.102, 0], [0.085, 0.22, 0.085]);
-        child('sphere', inkColor, [side * 0.075, 0.62, 0.181], [0.035, 0.048, 0.025]);
-      }
-      child('post', year >= 19 ? '#907b70' : '#483948', [0.16, 0.77, -0.065], [0.023, year >= 19 ? 0.67 : 0.91, 0.023]);
-      child('cone', year >= 19 ? '#c5aa84' : coral, [0.14, 1.07, -0.08], [0.97, 0.32, 0.97]).rotation.z = 0.21;
-      child('sphere', gold, [0.105, 1.232, -0.08], [0.082, 0.09, 0.082]);
-    }
-    actor.scale.setScalar(year <= 7 ? 0.52 + (year - 6) * 0.1 : year <= 10 ? 0.7 + (year - 8) * 0.08 :
-      year <= 17 ? 0.92 : year <= 19 ? 0.86 : 0.77);
+    traveler(game);
     pieces.batch(root, new Set(cells.values()));
     root.add(actor);
   }
   function draw(game: Journey, t: number) {
     const { stage: s, map } = game.round;
-    if (s.mode !== 'island' && s.mode !== 'prism' && s.mode !== 'carry' && s.mode !== 'crossing') return;
-    const id = `${game.page.id}:${s.mode}:${map.rank}:${map.seed}`;
+    const spatialMode = s.mode === 'island' || s.mode === 'prism' || s.mode === 'carry' || s.mode === 'crossing';
+    const id = `${game.page.id}:${s.mode}:${map.rank}:${map.seed}:${map.room?.layout ?? ''}`;
+    const viewYaw = game.cameraYaw;
     if (prev !== id) { build(game); prev = id; }
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
     const distance = (size + 2.7) * Math.max(1.78, 1.51 / aspect);
@@ -419,13 +544,39 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
       texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
     }
     const prism = s.mode === 'prism';
-    focus.set(0, prism ? 0 : -0.35, 0);
-    cameraOffset.set(prism ? 0.35 : -0.09, prism ? 0.32 : map.town ? 1.62 : map.room ? 1.31 : 0.98, 0.88)
+    focus.set(0, prism ? 0 : spatialMode ? -0.35 : 0.12, 0);
+    cameraOffset.set(prism ? 0.35 : spatialMode ? -0.09 : -0.3,
+      prism ? 0.32 : spatialMode ? map.town ? 1.62 : map.room ? 1.31 : 0.98 : 1.36, 0.88)
       .normalize().multiplyScalar(distance).applyAxisAngle(axis, viewYaw);
     camera.position.copy(focus).add(cameraOffset);
     camera.lookAt(focus);
     camera.fov = 37;
     camera.updateProjectionMatrix();
+    const moving = spatialMode && (s.mode === 'prism' || (!game.driver && !game.settings.reduceMotion &&
+      (lastAt !== s.at || t - moved < 0.24)));
+    const visual = spatialMode
+      ? `${id}:${canvas.clientWidth}x${canvas.clientHeight}:${viewYaw}:${s.mode}:${moving ? Math.round(t * 30) : ''}:${s.mode === 'crossing'
+        ? `${s.at}:${s.weather}:${s.found}`
+        : s.mode === 'carry' ? `${s.at}:${s.boxes.join(',')}`
+        : s.mode === 'prism' ? `${s.at}:${s.lights.join(',')}`
+        : `${s.at}:${s.path.join(',')}`}`
+      : `${id}:${canvas.clientWidth}x${canvas.clientHeight}:${viewYaw}:${s.mode === 'breath'
+        ? `${Math.round(t * 30)}:${s.beats}` : ''}`;
+    if (visual === lastVisual) return;
+    lastVisual = visual;
+    if (!spatialMode) {
+      keyLight.position.set(0, 1.7, 0.4);
+      if (s.mode === 'breath') {
+        const beat = rhythmBeat(map, game.round.tick);
+        rainBells.forEach((bell, i) => {
+          const ring = Math.exp(-Math.abs(beat.phase - beat.beat.phase) * 8);
+          bell.rotation.z = Math.sin(t * 2.1 + i * 0.74) * (0.035 + ring * 0.11);
+          bell.rotation.x = Math.cos(t * 1.7 + i) * 0.035;
+        });
+      }
+      view.invalidate();
+      return;
+    }
     const weather = s.mode === 'crossing' ? s.weather : 0;
     if (lastWeather !== weather) {
       lastWeather = weather;
@@ -457,8 +608,14 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
       if (s.mode === 'crossing') {
         beacons.forEach((marker, i) => marker.visible = i === s.found);
       } else if (s.mode === 'carry') {
-        for (const [i, mesh] of cells) mesh.material = pieces.surface(map.board!.lights.includes(i) ?
-          (s.boxes.includes(i) ? '#58dfb5' : '#764956') : (i + Math.floor(i / size)) % 2 ? '#edbd85' : '#f9d496');
+        const room = map.room!, open = bridgeOpen(room, s.boxes);
+        for (const i of room.board.goals)
+          cells.get(i)!.material = pieces.surface(s.boxes.includes(i) ? '#58dfb5' : '#764956');
+        for (const i of room.bridges) {
+          const deck = cells.get(i)!;
+          deck.material = pieces.tile('=', open);
+          deck.position.y = open ? 0 : -0.18;
+        }
         s.boxes.forEach((cell, i) => luggage[i].position.copy(points.get(cell)!));
       } else for (const [i, mesh] of cells)
           mesh.material = pieces.surface(s.path.includes(i) ? '#4e9f99' : i === map.board!.target ? '#ed8968' : '#f6c995');
@@ -474,11 +631,6 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     keyLight.position.y += 0.85;
     view.invalidate();
   }
-  function rotate(deltaX: number) {
-    if (!Number.isFinite(deltaX) || !canvas.clientWidth) return;
-    viewYaw = (viewYaw - deltaX / canvas.clientWidth * TAU * 0.72) % TAU;
-    view.invalidate();
-  }
   function pick(x: number, y: number) {
     let best = -1, distance = Infinity;
     for (const [i, p] of points) {
@@ -490,6 +642,6 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     }
     return best;
   }
-  return { view, draw, pick, rotate };
+  return { view, draw, pick };
 }
 const inkColor = '#1f2339';

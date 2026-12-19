@@ -1,25 +1,28 @@
-import { dimension, type Kind, type StoryPage } from './story';
+import { dimension, storyDimension, type Kind, type StoryPage } from './story';
+import { floorNames, roomMechanics } from './rooms';
 
 export type Progression = {
   label: string;
   mode: Kind;
   dimension: number;
+  storyDimension: number;
   challenge: number;
   additions: string[];
 };
 
 const modeNames: Record<Kind, string> = {
   current: '潮流冲刺',
-  shoal: '大鱼吃小鱼',
+  undertow: '换相冲刺',
+  shoal: '星潮相吸',
   maze: '星光迷宫',
   weave: '拨动织网',
   knot: '解开结',
-  breath: '节拍呼吸',
-  table: '接住食物',
+  breath: '潮汐节拍',
+  table: '盛住星雨',
   island: '折纸岛',
   prism: '四维棱镜',
-  carry: '搬运与碰撞',
-  ledger: '信封账本',
+  carry: '月台归物',
+  ledger: '分装月光',
   crossing: '晴雨街区',
   loom: '线轴网络',
   album: '记忆天气',
@@ -36,20 +39,24 @@ const dimensionNames: Record<number, string> = {
   4: '四维投影'
 };
 
-function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'houses'>) {
+function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'houses' | 'room'>) {
   const rank = page.challenge;
   switch (page.mode) {
-    case 'current': return `潮门 ${22 + rank * 9} 道，门距 ${118 - rank * 6} tick`;
-    case 'shoal': return `吞食目标 ${9 + rank * 4} 个，鱼群 ${22 + rank * 3} 条`;
+    case 'current': return `穿过 ${22 + rank * 9} 道渐次合拢的潮门`;
+    case 'undertow': return `辨认 ${22 + rank * 9} 道潮汐与回声的门`;
+    case 'shoal': return `在 ${22 + rank * 3} 颗游星间收集 ${9 + rank * 4} 束微光`;
     case 'maze': return `${9 + rank * 2}×${9 + rank * 2} 格迷宫，星光目标最多 ${Math.min(5, rank - 1)} 颗`;
     case 'weave': return `${rank <= 2 ? 3 : rank <= 4 ? 4 : 5}×${rank <= 2 ? 3 : rank <= 4 ? 4 : 5} 格织网`;
     case 'knot': return `${2 + rank} 个连续解结环`;
-    case 'breath': return `${4 + rank * 2} 次节拍回应，周期 ${144 - rank * 7} tick`;
-    case 'table': return `${6 + rank * 3} 份食物，投放间隔 ${152 - rank * 10} tick`;
+    case 'breath': return `听见 ${4 + rank * 2} 次雨钟回声，拍子会逐渐移位`;
+    case 'table': return `${6 + rank * 3} 片星屑依次落入碗中`;
     case 'island': return `${4 + Math.floor(rank / 2)}×${4 + Math.floor(rank / 2)} 格折纸岛`;
     case 'prism': return `四条投影轴上的 ${4 + rank * 2} 个回声`;
-    case 'carry': return `第 ${Math.min(rank, 6)} 种箱子谜题房间`;
-    case 'ledger': return `${5 + rank} 张收支单`;
+    case 'carry': {
+      const kinds = roomMechanics(page.room?.join('') ?? '');
+      return kinds.length ? kinds.map(kind => floorNames[kind]).join('；') : '将遗落的物件推入金环';
+    }
+    case 'ledger': return `${5 + rank} 份月光，三枚信封`;
     case 'crossing': {
       const width = rank <= 2 ? 9 : rank <= 5 ? 11 : 13;
       return `${width}×${width} 格街区，${page.stops?.length ?? 2} 个晴雨站点`;
@@ -69,10 +76,14 @@ function expansion(page: Pick<StoryPage, 'mode' | 'challenge' | 'stops' | 'house
 export function progressionFor(page: StoryPage, index: number, sequence: readonly StoryPage[]): Progression {
   const firstMode = sequence.findIndex(entry => entry.mode === page.mode);
   const firstDimension = sequence.findIndex(entry => dimension(entry.mode) === dimension(page.mode));
+  const worldDimension = storyDimension(page);
+  const firstStoryDimension = sequence.findIndex(entry => storyDimension(entry) === worldDimension);
   const additions: string[] = [];
   if (firstMode === index) additions.push(`新玩法：${modeNames[page.mode]}`);
   additions.push(expansion(page));
   if (firstDimension === index) additions.push(`视角扩展：${dimensionNames[dimension(page.mode)]}`);
+  if (firstStoryDimension === index && index > 0)
+    additions.push(`故事视野展开：${dimensionNames[worldDimension]}`);
   if (page.quest) additions.push(`连续任务：${page.quest.step}/${page.quest.count} · ${page.quest.title}`);
   if (page.houses) additions.push(`自由探索：${page.houses.length} 扇门，顺序由玩家决定`);
   if (page.address) additions.push(`支线回访：完成后返回 ${page.address.street}`);
@@ -81,6 +92,7 @@ export function progressionFor(page: StoryPage, index: number, sequence: readonl
     label: `${modeNames[page.mode]} · ${dimensionNames[dimension(page.mode)]}`,
     mode: page.mode,
     dimension: dimension(page.mode),
+    storyDimension: worldDimension,
     challenge: page.challenge,
     additions
   };

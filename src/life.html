@@ -20,9 +20,10 @@ svg{width:22px;height:22px;display:block;stroke-width:1.55}
 .circle:hover{color:white;background:#31263d88}
 #app{position:fixed;inset:0;isolation:isolate;touch-action:none}
 #app>canvas,#texture,#vignette,#veil{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#volume{z-index:-2}#ocean{z-index:-1}
 #texture{mix-blend-mode:overlay;opacity:.19;background-repeat:repeat}
 #vignette{background:linear-gradient(180deg,#27162f67,transparent 23%,transparent 73%,#0e1b30b8)}
-#veil{background:#ffefd0;opacity:0;z-index:5}
+#veil{opacity:0;z-index:5}
 header,footer{position:absolute;left:var(--x);right:var(--x);display:flex;align-items:center;pointer-events:none;gap:15px}
 header{top:var(--y);text-shadow:0 1px 5px #402139a6}
 header button,footer button{pointer-events:auto}
@@ -87,6 +88,7 @@ input[type=checkbox]:checked:before{left:17px}
 #slots button:hover,#slots button.current{background:#f9d79c18}
 #slots button svg{height:16px;width:16px}
 #tabs button{font-size:15px;border-bottom:2px solid transparent;padding:3px 0}
+#tabs{flex-wrap:wrap;gap:5px 12px}
 #tabs button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 #slots article{border-bottom:1px solid #fff2c91a;padding:10px 0;font-size:14px}
 #slots article p{margin:4px 0;line-height:1.8}
@@ -168,7 +170,7 @@ input[type=checkbox]:checked:before{left:17px}
     </div>
     <button id="action" class="glass circle" aria-label="共鸣" title="共鸣"></button>
   </footer>
-  <div id="veil"></div><div id="error" hidden></div>
+  <canvas id="veil" aria-hidden="true"></canvas><div id="error" hidden></div>
 </main>
 <dialog id="menu">
   <div class="row spread"><h1>洄声</h1><button class="circle" id="close" title="继续" aria-label="继续"><i data-icon="x"></i></button></div>
@@ -177,6 +179,7 @@ input[type=checkbox]:checked:before{left:17px}
     <label>减弱动态效果<input type="checkbox" id="reduceMotion"></label>
     <label>左手操作<input type="checkbox" id="leftHanded"></label>
     <label>辅助模式<input type="checkbox" id="assist"></label>
+    <label>月台俯视图<input type="checkbox" id="flatRooms"></label>
   </section>
   <div><button class="row" id="skip"><i data-icon="chevron-right"></i>跳过当前关卡</button></div>
   <div class="row spread" id="tabs">

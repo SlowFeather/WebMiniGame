@@ -171,7 +171,15 @@ function agent(state, sokoban) {
       break;
     }
     case 'carry': {
-      const { solveSokoban } = sokoban ?? require('miaoda-game-sokoban-core');
+      const kit = sokoban ?? require('miaoda-game-sokoban-core');
+      if (m.room.mechanics?.length) {
+        const route = require('./room-agent.cjs')(m.room, s, kit);
+        if (route) route.forEach(tap);
+        else if (s.history.length) push({ action: true });
+        else throw Error(`No route through the floor devices in ${state.id}`);
+        break;
+      }
+      const { solveSokoban } = kit;
       const result = solveSokoban({ board: m.room.board, state: { player: s.at, boxes: s.boxes } }, { maxNodes: 12000 });
       if (result.status !== 'solved') {
         if (!s.history.length) throw Error(`No solution in ${state.id}: ${result.status}`);
@@ -189,6 +197,16 @@ function agent(state, sokoban) {
     case 'island': island(m, s).forEach(tap); break;
     case 'weave': weave(m, s).forEach(tap); break;
     case 'shoal': push(shoal(state), 4); break;
+    case 'undertow': {
+      const gate = m.course.rows[s.row];
+      if (!gate) break;
+      const offset = 215 + s.row * m.course.spacing - tick;
+      if (s.phase !== gate.phase) {
+        push({ action: true });
+        if (offset > 1) push({}, offset - 1);
+      } else push({}, offset);
+      break;
+    }
     case 'current': case 'table': {
       const runner = s.mode === 'current';
       const offset = 215 + s.row * (runner ? m.course.spacing : m.interval) - tick;
@@ -202,10 +220,29 @@ function agent(state, sokoban) {
       break;
     }
     case 'breath': {
-      const next = Math.round(m.period * 0.72) - tick % m.period;
-      const frames = next <= 0 || s.last === Math.floor(tick / m.period) ? next + m.period : next;
-      if (frames > 1) push({ x: 1 }, frames - 1);
-      push({ action: true });
+      const length = m.rhythm.beats.length;
+      const cycle = m.rhythm.beats.reduce((sum, beat) => sum + beat.period, 0);
+      let ordinal = 0, start = Math.floor(tick / cycle) * cycle, local = tick % cycle;
+      let offset = 0;
+      while (ordinal < length - 1 && local >= offset + m.rhythm.beats[ordinal].period) {
+        offset += m.rhythm.beats[ordinal].period;
+        ordinal++;
+      }
+      ordinal += Math.floor(tick / cycle) * length;
+      while (true) {
+        const beat = m.rhythm.beats[ordinal % length];
+        const beatStart = start + offset;
+        const target = beatStart + Math.round(beat.period * beat.phase);
+        if (target > tick && ordinal !== s.last) {
+          const frames = target - tick;
+          if (frames > 1) push({ x: 1 }, frames - 1);
+          push({ action: true });
+          break;
+        }
+        ordinal++;
+        if (ordinal % length === 0) { start += cycle; offset = 0; }
+        else offset += m.rhythm.beats[(ordinal - 1) % length].period;
+      }
       break;
     }
     case 'knot': {
