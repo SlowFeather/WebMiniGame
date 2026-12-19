@@ -7,6 +7,7 @@ import { random, TAU } from './levels';
 import { dot, fill, linear, ring, spark } from './art';
 import clocktowerUrl from './assets/oldstreet-clocktower.glb';
 import travelerUrl from './assets/aftertide-traveler.glb';
+import memoryTreeUrl from './assets/memory-umbrella-tree.glb';
 
 type Point = [number, number, number];
 const gold = '#ffbf63', milk = '#fff4cb', coral = '#ea4c3e', blue = '#254664', teal = '#52d8bd';
@@ -119,8 +120,8 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   let traveler: T.Group | undefined;
   try { traveler = (await loader.loadAsync(travelerUrl)).scene; }
   catch { traveler = undefined; }
-  const modelResources = new Set<{ dispose(): void }>();
-  for (const model of [tower, traveler].filter((entry): entry is T.Group => !!entry)) {
+  function ownModel(model: T.Group) {
+    const modelResources = new Set<{ dispose(): void }>();
     model.traverse(object => {
       const mesh = object as T.Mesh;
       if (!mesh.isMesh) return;
@@ -132,8 +133,9 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
         }
       }
     });
+    for (const resource of modelResources) view.own(resource);
   }
-  for (const resource of modelResources) view.own(resource);
+  for (const model of [tower, traveler].filter((entry): entry is T.Group => !!entry)) ownModel(model);
   const { scene, camera } = view;
   const pieces = new Pieces(view);
   const sun = view.own(new T.DirectionalLight('#fff0cb', 2.45));
@@ -170,12 +172,40 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
   const keyLight = view.own(new T.PointLight(0xffc986, 1.35, 3));
   scene.add(keyLight);
   let prev = '', size = 0, lastAt = -1;
+  let memoryTreeLoading = false, memoryTreeFailed = false;
+  const memoryTreeRoot = new T.Group();
   let texture: T.CanvasTexture | undefined;
   let moved = 0;
   const start = new T.Vector3();
   const local = new T.Vector3();
   const prop = (shape: Parameters<Pieces['put']>[1], color: string, p: Point, s: Point, light = false) =>
     pieces.put(root, shape, color, p, s, light);
+  function loadMemoryTree() {
+    if (memoryTreeLoading || memoryTreeFailed || memoryTreeRoot.children.length) return;
+    memoryTreeLoading = true;
+    void loader.loadAsync(memoryTreeUrl).then(({ scene: model }) => {
+      ownModel(model);
+      const bounds = new T.Box3().setFromObject(model);
+      const modelSize = bounds.getSize(new T.Vector3());
+      const center = bounds.getCenter(new T.Vector3());
+      model.position.set(model.position.x - center.x, model.position.y - bounds.min.y, model.position.z - center.z);
+      model.traverse(object => {
+        const mesh = object as T.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = false;
+          mesh.receiveShadow = true;
+        }
+      });
+      memoryTreeRoot.add(model);
+      memoryTreeRoot.scale.setScalar(1.64 / Math.max(0.1, modelSize.y));
+      memoryTreeLoading = false;
+      prev = '';
+      view.invalidate();
+    }).catch(() => {
+      memoryTreeLoading = false;
+      memoryTreeFailed = true;
+    });
+  }
   function tree(p: Point, height: number, rng: () => number) {
     prop('post', '#4c3855', add(p, [0, height * 0.46, 0]), [0.16, height, 0.16]);
     for (let i = 0; i < 7; i++) {
@@ -232,6 +262,7 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     for (const child of root.children) if (child instanceof T.InstancedMesh) view.release(child);
     root.clear(); actor.clear(); cells.clear(); links.length = 0; points.clear();
     lastAt = lastWeather = -1; luggage.length = beacons.length = 0;
+    if (game.page.id === 'stone-3') loadMemoryTree();
     const { map } = game.round;
     const rng = random(map.seed);
     const prism = map.mode === 'prism';
@@ -334,7 +365,12 @@ export async function makeWorld(canvas: HTMLCanvasElement, backend: Backend, fai
     for (const side of [-1, 1]) {
       const p: Point = [side * (n * 0.5 + 0.16), -0.24, -n * 0.5 + 0.2];
       prop('stone', '#455474', add(p, [0, -0.72, 0]), [2.28, 1.8, 2.21]);
-      if (side > 0) tree(p, 1.64, rng);
+      if (side > 0) {
+        if (game.page.id === 'stone-3' && memoryTreeRoot.children.length) {
+          memoryTreeRoot.position.set(...p);
+          root.add(memoryTreeRoot);
+        } else tree(p, 1.64, rng);
+      }
       else landmark(p, game.chapter.id);
       for (let i = 0; i < 22; i++) {
         const z = (rng() - 0.5) * n;
