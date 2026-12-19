@@ -62,6 +62,17 @@ test('an earlier choice changes actual gameplay and previews reject future decis
   assert.equal(game.current, 0);
 });
 
+test('route-specific choices resolve every story branch independently', () => {
+  const decisions = { yard: 1, voice: 0, exam: 1, debt: 1, vows: 0, daughter: 1 };
+  const rows = walk(new Journey(true), decisions);
+  for (const page of pages.filter(entry => entry.alternate)) {
+    const selected = decisions[page.alternate.chapter] ?? 0;
+    assert.equal(rows.find(row => row.id === page.id).mode,
+      selected ? page.alternate.mode : page.mode, page.id);
+  }
+  assert.throws(() => walk(new Journey(true), { unknown: 1 }), /Unknown choice chapter/);
+});
+
 test('quest IDs survive editing and the chapter player restores the exact checkpoint', () => {
   const { direct } = require('../src/life/story');
   const edit = { op: 'quest.insert', id: 'roof', title: '屋檐', before: 'yard-1',

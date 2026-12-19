@@ -1,4 +1,6 @@
 // A reference player for CI and tuning. Decisions use only the observation, never editing a save or the level.
+const fs = require('node:fs');
+const path = require('node:path');
 const { Path } = require('rot-js');
 const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 function adjacent(cell, n) {
@@ -225,8 +227,13 @@ function agent(state, sokoban) {
   return moves;
 }
 
+function choiceFor(choose, chapter) {
+  return typeof choose === 'number' ? choose : choose[chapter] ?? 0;
+}
 function walk(game, choose = 0, chapterId) {
-  if (choose !== 0 && choose !== 1) throw Error('Expected --choice 0 or 1');
+  if (typeof choose === 'number' ? choose !== 0 && choose !== 1 :
+      !choose || typeof choose !== 'object' || Array.isArray(choose) ||
+      Object.values(choose).some(value => value !== 0 && value !== 1)) throw Error('Expected binary choices');
   const call = cmd => {
     const result = game.execute(cmd);
     if (!result.ok) throw Error(result.error.message);
@@ -234,13 +241,17 @@ function walk(game, choose = 0, chapterId) {
   };
   const rows = [];
   const story = call({ op: 'game.story' });
+  const choiceChapters = new Set(story.filter(c => c.choice).map(c => c.id));
+  if (typeof choose === 'object' && Object.keys(choose).some(id => !choiceChapters.has(id)))
+    throw Error('Unknown choice chapter');
   const itinerary = story.flatMap(c => c.pages.map(p => ({ chapter: c.id, id: p.id, address: p.address })));
   const run = itinerary.filter(p => chapterId === undefined || p.chapter === chapterId);
   if (!run.length) throw Error(`Unknown chapter ${chapterId}`);
   if (chapterId) {
     if (call({ op: 'game.state' }).preview) throw Error('Already in preview');
     const prior = story.slice(0, story.findIndex(c => c.id === chapterId)).filter(c => c.choice);
-    call({ op: 'test.start', id: run[0].id, decisions: Object.fromEntries(prior.map(c => [c.id, choose])) });
+    call({ op: 'test.start', id: run[0].id, decisions: Object.fromEntries(prior.map(c =>
+      [c.id, choiceFor(choose, c.id)])) });
   }
   try {
     for (const page of run) {
@@ -258,7 +269,7 @@ function walk(game, choose = 0, chapterId) {
         }
         state = call({ op: 'game.observe' });
       }
-      if (state.phase === 'choice') call({ op: 'game.choose', option: choose });
+      if (state.phase === 'choice') call({ op: 'game.choose', option: choiceFor(choose, page.chapter) });
       let after = call({ op: 'game.step', frames: 94, input: {} });
       const next = itinerary[itinerary.indexOf(page) + 1];
       if (after.id === page.address?.street) {
@@ -282,12 +293,17 @@ module.exports = { agent, walk };
 if (require.main === module) {
   try {
     const { values } = require('node:util').parseArgs({ options: {
-      chapter: { type: 'string' }, choice: { type: 'string', default: '0' }, json: { type: 'boolean' }
+      chapter: { type: 'string' }, choice: { type: 'string', default: '0' },
+      decisions: { type: 'string' }, 'decisions-file': { type: 'string' }, json: { type: 'boolean' }
     } });
     if (!/^[01]$/.test(values.choice)) throw Error('Expected --choice 0 or 1');
+    if (values.decisions && values['decisions-file']) throw Error('Use only one of --decisions or --decisions-file');
+    const decisions = values['decisions-file'] ?
+      JSON.parse(fs.readFileSync(path.resolve(values['decisions-file']), 'utf8')) :
+      values.decisions ? JSON.parse(values.decisions) : Number(values.choice);
     require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
     const { Journey } = require('../src/life/journey');
-    const rows = walk(new Journey(true), Number(values.choice), values.chapter);
+    const rows = walk(new Journey(true), decisions, values.chapter);
     const chapters = Array.from(new Set(rows.map(r => r.chapter)), chapter =>
       ({ chapter, ...measure(rows.filter(r => r.chapter === chapter)) }));
     if (!values.json) console.table(values.chapter ? rows : chapters);

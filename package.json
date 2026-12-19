@@ -6,6 +6,7 @@
   "scripts": {
     "ai": "node tools/ai.cjs",
     "story": "node --conditions=import tools/story.cjs",
+    "test:story": "node --conditions=import tools/story.cjs --op check",
     "test:editor": "node tools/ai.cjs editor --file tests/cli-editor.json",
     "test:life": "node tools/ai.cjs life --file tests/cli-life.json",
     "test:asset": "node tools/ai.cjs life --size 390x844 --touch --webgl2 --file tests/cli-asset.json",

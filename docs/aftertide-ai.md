@@ -17,9 +17,9 @@ npm run -s story -- --op schema
 
 1. `npm run -s story -- --op list` 查看组装后的章节。`npm run -s story -- --op export` 的 `data` 是当前完整编辑文档，对应 `src/life/director.json`。
 2. 在文档的 `edits` 中追加 `page.patch`、`page.insert`、`quest.insert`、`street.insert`、`page.branch` 或 `chapter.choice`。`quest.insert` 的各步由 `[稳定后缀,玩法,难度,标题,旁白]` 组成；`street.insert` 定义可自由选择顺序的房屋，每栋房内是一段独立连续任务，完成的信会进记忆册。`page.branch` 按之前章节选择替换原节点的玩法、标题和旁白；分支不能改变被记忆册引用的来源节点。节点 ID 以小写英文字母开头，全局唯一。`crossing` 的 `stops` 是按到访顺序排列的 `[地名,叙述]`。结构示例见 `tests/story-draft.json`。它是独立测试草稿，不能直接替代当前文档。
-3. `npm run -s story -- --file draft.json` 验证候选文档、模拟通关、导出并读回结局。也支持 `--file -` 从标准输入读取整个 JSON。失败退出码非零。仅在确认完整文档后加 `--write`，通过检查后才替换项目内的编辑文档。
-4. `npm run ai:walk` 输出每节使用的输入次数和模拟步数。追加剧情时可单独验证 `npm run ai:walk -- --chapter yard --choice 1 --json`。自动玩家仅使用关卡观测和正常输入。无显示器的解谜每步可只花一个模拟 tick，统计不能当作真人游玩时长。
-5. `npm test`、`npm run typecheck`、`npm run build` 后跑 `npm run test:editor`、`npm run test:life`、`npm run test:asset`、`npm run test:calendar`、`npm run test:street` 和 `npm run test:ending`。移动触控示例：`npm run -s ai -- life --size 390x844 --touch --webgl2 --file tests/cli-life.json`。
+3. `npm run -s story -- --file draft.json` 验证候选文档，并自动通关、存档恢复所有章节选择组合；超过 256 条路线时用 `--max-routes` 显式提高上限。也支持 `--file -` 从标准输入读取整个 JSON。失败退出码非零。仅在确认完整文档后加 `--write`，通过检查后才替换项目内的编辑文档。
+4. `npm run ai:walk` 输出每节使用的输入次数和模拟步数。可用 `npm run ai:walk -- --decisions-file tests/branch-route.json` 按章节指定混合分支；也支持 `--decisions` 直接传 JSON。还可单独验证 `npm run ai:walk -- --chapter yard --choice 1 --json`。自动玩家仅使用关卡观测和正常输入。无显示器的解谜每步可只花一个模拟 tick，统计不能当作真人游玩时长。
+5. `npm test`、`npm run test:story`、`npm run typecheck`、`npm run build` 后跑 `npm run test:editor`、`npm run test:life`、`npm run test:asset`、`npm run test:calendar`、`npm run test:street` 和 `npm run test:ending`。移动触控示例：`npm run -s ai -- life --size 390x844 --touch --webgl2 --file tests/cli-life.json`。
 
 ## 操作浏览器
 
@@ -45,6 +45,6 @@ npm run -s story -- --op schema
 
 `test.start` 可以用 `override` 覆盖除 ID 外的页面字段，`test.end` 恢复原进度。只有驱动会话支持固定步进与测试预览。`save.list`、`save.load`、`save.export`、`save.import` 处理存档。`cli.export`、`cli.import` 按 `name` 操作 `output/playwright` 中的 JSON，编辑器对应场景，游戏对应存档。`cli.capture` 在同一目录输出 PNG。
 
-`cli.play` 通过公开观测和普通输入运行自动玩家，选项为 `pages`、`choice` 和 `limit`。它适用于关卡回归与快速全通关，不是玩家体验时间的测量。`game.letters` 返回已点亮街区的回信；`game.memories` 返回过往晴雨路线。`calendar` 观测公开各日活动、时间预算、每日限额和前置关系；`street` 观测公开所有房屋及已完成清单。
+`cli.play` 通过公开观测和普通输入运行自动玩家，选项为 `pages`、默认分支 `choice`、逐章节覆盖的 `decisions` 和 `limit`。它适用于关卡回归与快速全通关，不是玩家体验时间的测量。`game.letters` 返回已点亮街区的回信；`game.memories` 返回过往晴雨路线。`calendar` 观测公开各日活动、时间预算、每日限额和前置关系；`street` 观测公开所有房屋及已完成清单。
 
 `cli.tap` 和 `cli.swipe` 使用视口比例坐标；`cli.key` 支持 `press/down/up`。`cli.pixels` 采样实际游戏画布，3D 采样会主动提交一帧；`changed` 与上次采样对比。`cli.idle` 仅查询状态，返回静止观察窗口内增加的绘制次数。`cli.assert` 检查上一条非断言命令的 `data`，连续断言可复用同一结果。

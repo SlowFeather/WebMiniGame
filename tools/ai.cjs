@@ -18,7 +18,9 @@ const actions = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('cli.reload') }),
   z.strictObject({ op: z.literal('cli.capture'), name }),
   z.strictObject({ op: z.literal('cli.play'), pages: z.int().min(1).max(100).default(1),
-    choice: z.union([z.literal(0), z.literal(1)]).default(0), limit: z.int().min(1).max(100000).default(20000) }),
+    choice: z.union([z.literal(0), z.literal(1)]).default(0),
+    decisions: z.record(z.string().min(1), z.union([z.literal(0), z.literal(1)])).optional(),
+    limit: z.int().min(1).max(100000).default(20000) }),
   z.strictObject({ op: z.literal('cli.pixels') }),
   z.strictObject({ op: z.literal('cli.idle'), ms: z.int().min(100).max(5000).default(350) }),
   z.strictObject({ op: z.literal('cli.export'), name }),
@@ -116,7 +118,14 @@ async function run() {
         if (!result.ok) throw Error(result.error.message);
         return result.data;
       };
+      const story = await call({ op: 'game.story' });
+      const chapterByPage = new Map(story.flatMap(chapter => chapter.pages.map(page => [page.id, chapter.id])));
+      const choiceChapters = new Set(story.filter(chapter => chapter.choice).map(chapter => chapter.id));
+      for (const chapter of Object.keys(cmd.decisions ?? {})) {
+        if (!choiceChapters.has(chapter)) throw Error(`Unknown choice chapter ${chapter}`);
+      }
       const cleared = [];
+      const selectedDecisions = {};
       let state = await call({ op: 'game.observe' }), moves = 0;
       if (state.paused || state.transition) throw Error('Resume and finish transitions before playing');
       while (cleared.length < cmd.pages && state.phase !== 'ending') {
@@ -131,13 +140,19 @@ async function run() {
           }
           if (!state.transition && state.phase !== 'choice') state = await call({ op: 'game.observe' });
         }
-        if (state.phase === 'choice') state = await call({ op: 'game.choose', option: cmd.choice });
+        if (state.phase === 'choice') {
+          const chapter = chapterByPage.get(state.id);
+          const option = cmd.decisions?.[chapter] ?? cmd.choice;
+          selectedDecisions[chapter] = option;
+          state = await call({ op: 'game.choose', option });
+        }
         await call({ op: 'game.step', frames: state.transition, input: {} });
         state = await call({ op: 'game.observe' });
         if (state.failures !== failures || state.id === id && state.phase !== 'ending') throw Error(`Failed ${id}`);
         cleared.push(id);
       }
-      return { cleared, moves, id: state.id, phase: state.phase, backend: state.stats.backend };
+      return { cleared, moves, id: state.id, phase: state.phase, backend: state.stats.backend,
+        decisions: selectedDecisions };
     }
     const cdp = values.touch && await page.context().newCDPSession(page);
     let last, pixels;
