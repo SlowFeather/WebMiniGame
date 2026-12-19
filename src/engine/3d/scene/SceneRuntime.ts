@@ -235,7 +235,22 @@ export class SceneRuntime {
 
   private async dispatch(cmd: Command): Promise<unknown> {
     switch (cmd.op) {
-      case 'capabilities': return { ...describeCommands(), prefabs: Object.keys(this.prefabs), viewport: !!this.viewport };
+      case 'capabilities': return {
+        ...describeCommands(),
+        prefabs: Object.keys(this.prefabs),
+        viewport: !!this.viewport,
+        renderer: this.view.capabilities(),
+        features: {
+          physics3d: 'rapier3d',
+          skeletalAnimation: true,
+          lod: true,
+          streamedChunks: true,
+          nprMaterials: true,
+          pbrMaterials: true,
+          sleepingRenderLoop: true
+        },
+        limits: { objects: 5000, chunks: 1000, batchCommands: 256 }
+      };
       case 'camera.inspect': {
         const camera = this.view.camera;
         return { position: camera.position.toArray(), direction: camera.getWorldDirection(new Vector3()).toArray(),

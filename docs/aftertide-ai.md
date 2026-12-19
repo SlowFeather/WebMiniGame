@@ -11,7 +11,7 @@ npm run -s ai -- life --op cli.schema
 npm run -s story -- --op schema
 ```
 
-前两个命令分别查询 [场景协议](scene-ai.md) 和故事运行时，返回可用于模型工具调用的 JSON Schema。`cli.schema` 是浏览器驱动协议。`story` 是离线关卡编辑工具。浏览器中可直接 `await window.GameAI.execute({op:'game.observe'})`。每次调用返回 `{ok:true,data}` 或 `{ok:false,error:{code,message}}`。
+前两个命令分别查询 [场景协议](scene-ai.md) 和故事运行时，返回可用于模型工具调用的 JSON Schema；人生运行时的 `capabilities.story` 还列出章节、节点、分支、1D/2D/3D/4D 维度和所有玩法，`capabilities.features` 列出自动存档、关卡预览、跳关和计时遥测。`cli.schema` 是浏览器驱动协议。`story` 是离线关卡编辑工具。浏览器中可直接 `await window.GameAI.execute({op:'game.observe'})`。每次调用返回 `{ok:true,data}` 或 `{ok:false,error:{code,message}}`。
 
 ## 开发循环
 

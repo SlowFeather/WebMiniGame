@@ -162,6 +162,11 @@ test('JSON commands enforce referential integrity, transactional asset staging a
   const capabilities = await send(runtime, { op: 'capabilities' });
   assert.ok(capabilities.commands.includes('simulation.step'));
   assert.ok(JSON.stringify(capabilities.schema).includes('animation.pose'));
+  assert.equal(capabilities.renderer.backend, 'webgl2');
+  assert.equal(capabilities.renderer.webgl2.active, true);
+  assert.equal(capabilities.features.streamedChunks, true);
+  assert.equal(capabilities.features.skeletalAnimation, true);
+  assert.deepEqual(capabilities.limits, { objects: 5000, chunks: 1000, batchCommands: 256 });
   const create = object => ({ op: 'object.create', object });
   const parent = create({ id: 'root', kind: 'group' });
   const child = create({ id: 'child', parent: 'root', kind: 'box' });

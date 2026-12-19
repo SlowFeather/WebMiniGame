@@ -180,6 +180,20 @@ export class RenderSystem3D extends ComponentSystem<Node3D> {
     };
   }
 
+  /** Stable, serializable facts for AI clients choosing a rendering path or quality. */
+  capabilities() {
+    const webgpuDetected = typeof navigator !== 'undefined' && 'gpu' in navigator;
+    return {
+      backend: this.backend,
+      webgpu: { detected: webgpuDetected, active: this.backend === 'webgpu' },
+      webgl2: { fallback: true, active: this.backend === 'webgl2' },
+      quality: this.resolution.quality,
+      pixelRatio: this.ratio,
+      devicePixelRatio: typeof devicePixelRatio === 'number' ? devicePixelRatio : 1,
+      adaptiveResolution: this.resolution.quality === 'auto'
+    };
+  }
+
   onDestroy(): void {
     if (this.disposed) return;
     this.disposed = true;

@@ -17,6 +17,17 @@ test('AI browser CLI publishes an input schema with optional route defaults', ()
   assert.ok(play.properties.decisions);
 });
 
+test('life capabilities describe the playable dimensions and AI-safe features', () => {
+  const game = new Journey(true);
+  const result = game.execute({ op: 'capabilities' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.story.dimensions, [1, 2, 3, 4]);
+  assert.equal(result.data.story.pages, pages.length);
+  assert.equal(result.data.story.modes.length, 18);
+  assert.equal(result.data.features.automaticSave, true);
+  assert.equal(result.data.features.skipCurrent, true);
+});
+
 test('opening the last door first preserves missing houses across a cold save and a bookmark', () => {
   const game = new Journey(true);
   const send = cmd => {

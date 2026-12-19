@@ -573,8 +573,22 @@ export class Journey {
     const cmd = result.data;
     try {
       switch (cmd.op) {
-        case 'capabilities': return { ok: true, data: { version: 1, fps: 60, driver: this.driver,
-          commands: api.options.map(a => a.shape.op.value), schema: z.toJSONSchema(api, { reused: 'ref', io: 'input' }) } };
+        case 'capabilities': return { ok: true, data: {
+          version: 1, fps: 60, driver: this.driver,
+          commands: api.options.map(a => a.shape.op.value),
+          schema: z.toJSONSchema(api, { reused: 'ref', io: 'input' }),
+          story: {
+            chapters: chapters.length, pages: pages.length,
+            choices: chapters.filter(chapter => chapter.choice).map(chapter => chapter.id),
+            dimensions: [1, 2, 3, 4],
+            modes: Array.from(new Set(pages.map(page => page.mode)))
+          },
+          features: {
+            automaticSave: true, checkpoints: true, branching: true,
+            levelPreview: this.driver, skipCurrent: true, pacingTelemetry: true,
+            touchAndKeyboard: true
+          }
+        } };
         case 'game.pacing': return { ok: true, data: this.pacing() };
         case 'game.story': return { ok: true, data: structuredClone(chapters) };
         case 'game.memories': return { ok: true, data: this.memories() };
